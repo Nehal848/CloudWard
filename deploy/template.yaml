@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: BurnWatch — Serverless AWS Cloud Resource Cost Watch
+Description: BurnWatch — Production-Hardened Serverless AWS Cloud Resource Cost Watch
 
 Parameters:
   SenderEmail:
@@ -10,29 +10,103 @@ Parameters:
   CurAthenaDatabase:
     Type: String
     Default: cur_database
+    Description: Glue Data Catalog database name for CUR 2.0 Parquet
   CurAthenaTable:
     Type: String
     Default: cur_table
+    Description: Glue Data Catalog table name for CUR 2.0 Parquet
+  CurBucketPrefix:
+    Type: String
+    Default: cur2/data/
+    Description: S3 prefix where AWS Data Exports writes CUR 2.0 Parquet files
+  AthenaPartitionColumn:
+    Type: String
+    Default: billing_period
+    Description: Glue partition column for CUR 2.0 partition pruning (empty to disable)
+  AthenaProjectTagExpr:
+    Type: String
+    Default: "element_at(resource_tags, 'user_project')"
+    Description: SQL expression for project tag column (use element_at for CUR 2.0 MAP so missing keys return NULL)
+  AllowedCorsOrigin:
+    Type: String
+    Default: https://localhost:8080
+    Description: Optional additional CORS origin (CloudFront distribution origin is always allowed)
 
 Globals:
   Function:
     Runtime: python3.12
-    Timeout: 60
+    Timeout: 30
     MemorySize: 256
     Environment:
       Variables:
         BURNWATCH_BACKEND: aws
         RULES_TABLE: !Ref RulesTable
-        STATE_TABLE: !Ref StateTable
         SUMMARIES_BUCKET: !Ref SummariesBucket
-        DLQ_URL: !Ref DeadLetterQueue
-        SNS_TOPIC_ARN: !Ref AlertsTopic
-        SES_SENDER_EMAIL: !Ref SenderEmail
-        ATHENA_DATABASE: !Ref CurAthenaDatabase
-        ATHENA_TABLE: !Ref CurAthenaTable
-        ATHENA_OUTPUT_S3: !Sub s3://${SummariesBucket}/athena-results/
 
 Resources:
+  BurnWatchKmsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: BurnWatch CMK for S3, DynamoDB, SQS, SNS, and CloudWatch Logs
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableRootAccountPermissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: '*'
+          - Sid: AllowCloudWatchLogs
+            Effect: Allow
+            Principal:
+              Service: !Sub logs.${AWS::Region}.amazonaws.com
+            Action:
+              - kms:Encrypt*
+              - kms:Decrypt*
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:Describe*
+            Resource: '*'
+            Condition:
+              ArnLike:
+                kms:EncryptionContext:aws:logs:arn: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:*
+          - Sid: AllowSnsSqsEventBridge
+            Effect: Allow
+            Principal:
+              Service:
+                - sns.amazonaws.com
+                - sqs.amazonaws.com
+                - scheduler.amazonaws.com
+                - cloudwatch.amazonaws.com
+            Action:
+              - kms:GenerateDataKey*
+              - kms:Decrypt
+            Resource: '*'
+          - Sid: AllowDataExportsAndDynamoDB
+            Effect: Allow
+            Principal:
+              Service:
+                - bcm-data-exports.amazonaws.com
+                - billingreports.amazonaws.com
+                - dynamodb.amazonaws.com
+            Action:
+              - kms:GenerateDataKey*
+              - kms:Decrypt
+              - kms:CreateGrant
+              - kms:DescribeKey
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  BurnWatchKmsKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/burnwatch-${AWS::StackName}
+      TargetKeyId: !Ref BurnWatchKmsKey
+
   CurBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -44,7 +118,29 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !Ref BurnWatchKmsKey
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  CurBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CurBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt CurBucket.Arn
+              - !Sub ${CurBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: false
 
   SummariesBucket:
     Type: AWS::S3::Bucket
@@ -57,12 +153,181 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !Ref BurnWatchKmsKey
+            BucketKeyEnabled: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAthenaResults
+            Prefix: athena-results/
+            Status: Enabled
+            ExpirationInDays: 14
+
+  SummariesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SummariesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt SummariesBucket.Arn
+              - !Sub ${SummariesBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  DashboardBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+
+  CloudFrontOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub burnwatch-oac-${AWS::StackName}
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  DashboardDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        Origins:
+          - Id: DashboardS3Origin
+            DomainName: !GetAtt DashboardBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+            OriginAccessControlId: !GetAtt CloudFrontOriginAccessControl.Id
+        DefaultCacheBehavior:
+          TargetOriginId: DashboardS3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          ForwardedValues:
+            QueryString: false
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+
+  DashboardBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DashboardBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOacRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${DashboardBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${DashboardDistribution}
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt DashboardBucket.Arn
+              - !Sub ${DashboardBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+  CurGlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref CurAthenaDatabase
+        Description: Glue database for BurnWatch AWS Data Exports (CUR 2.0 Parquet)
+
+  CurGlueTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref CurAthenaDatabase
+      TableInput:
+        Name: !Ref CurAthenaTable
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          projection.enabled: 'true'
+          projection.billing_period.type: date
+          projection.billing_period.format: yyyy-MM
+          projection.billing_period.range: '2024-01,NOW'
+          projection.billing_period.interval: '1'
+          projection.billing_period.interval.unit: MONTHS
+          storage.location.template: !Sub s3://${CurBucket}/${CurBucketPrefix}BILLING_PERIOD=${!billing_period}/
+        PartitionKeys:
+          - Name: billing_period
+            Type: string
+        StorageDescriptor:
+          Location: !Sub s3://${CurBucket}/${CurBucketPrefix}
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+          Columns:
+            - Name: identity_line_item_id
+              Type: string
+            - Name: identity_time_interval
+              Type: string
+            - Name: bill_billing_period_start_date
+              Type: timestamp
+            - Name: line_item_usage_start_date
+              Type: timestamp
+            - Name: line_item_product_code
+              Type: string
+            - Name: line_item_line_item_type
+              Type: string
+            - Name: line_item_unblended_cost
+              Type: double
+            - Name: line_item_currency_code
+              Type: string
+            - Name: resource_tags
+              Type: map<string,string>
 
   RulesTable:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref BurnWatchKmsKey
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - AttributeName: project_id
           AttributeType: S
@@ -74,28 +339,79 @@ Resources:
     Type: AWS::DynamoDB::Table
     Properties:
       BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref BurnWatchKmsKey
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
         - AttributeName: fingerprint
+          AttributeType: S
+        - AttributeName: project_id
+          AttributeType: S
+        - AttributeName: billing_period
           AttributeType: S
       KeySchema:
         - AttributeName: fingerprint
           KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: ProjectPeriodIndex
+          KeySchema:
+            - AttributeName: project_id
+              KeyType: HASH
+            - AttributeName: billing_period
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
 
   DeadLetterQueue:
     Type: AWS::SQS::Queue
     Properties:
+      VisibilityTimeout: 300
       MessageRetentionPeriod: 1209600
+      KmsMasterKeyId: !Ref BurnWatchKmsKey
 
   AlertsTopic:
     Type: AWS::SNS::Topic
+    Properties:
+      KmsMasterKeyId: !Ref BurnWatchKmsKey
+
+  OpsAlarmsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      KmsMasterKeyId: !Ref BurnWatchKmsKey
 
   CheckFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../src/
       Handler: burnwatch.app.handlers.check_handler
+      Timeout: 180
+      MemorySize: 512
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          STATE_TABLE: !Ref StateTable
+          DLQ_URL: !Ref DeadLetterQueue
+          SNS_TOPIC_ARN: !Ref AlertsTopic
+          SES_SENDER_EMAIL: !Ref SenderEmail
+          ATHENA_DATABASE: !Ref CurAthenaDatabase
+          ATHENA_TABLE: !Ref CurAthenaTable
+          ATHENA_OUTPUT_S3: !Sub s3://${SummariesBucket}/athena-results/
+          ATHENA_INCLUDE_CUR_METADATA: 'true'
+          ATHENA_PARTITION_COLUMN: !Ref AthenaPartitionColumn
+          ATHENA_PROJECT_TAG_EXPR: !Ref AthenaProjectTagExpr
+          ATHENA_QUERY_TIMEOUT_SECONDS: '45'
+          BURNWATCH_MAX_WORKERS: '4'
+      EventInvokeConfig:
+        MaximumRetryAttempts: 2
+        DestinationConfig:
+          OnFailure:
+            Type: SQS
+            Destination: !GetAtt DeadLetterQueue.Arn
       Policies:
-        - DynamoDBCrudPolicy:
+        - DynamoDBReadPolicy:
             TableName: !Ref RulesTable
         - DynamoDBCrudPolicy:
             TableName: !Ref StateTable
@@ -110,14 +426,22 @@ Resources:
         - Statement:
             - Effect: Allow
               Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+                - kms:DescribeKey
+              Resource: !GetAtt BurnWatchKmsKey.Arn
+            - Effect: Allow
+              Action:
                 - athena:StartQueryExecution
                 - athena:GetQueryExecution
                 - athena:GetQueryResults
+                - athena:StopQueryExecution
               Resource: !Sub arn:aws:athena:${AWS::Region}:${AWS::AccountId}:workgroup/*
             - Effect: Allow
               Action:
                 - glue:GetTable
                 - glue:GetDatabase
+                - glue:GetPartitions
               Resource:
                 - !Sub arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog
                 - !Sub arn:aws:glue:${AWS::Region}:${AWS::AccountId}:database/${CurAthenaDatabase}
@@ -126,16 +450,49 @@ Resources:
               Action:
                 - ses:SendEmail
               Resource: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*
+              Condition:
+                StringEquals:
+                  ses:FromAddress: !Ref SenderEmail
       Events:
         DailySchedule:
           Type: ScheduleV2
           Properties:
             ScheduleExpression: cron(0 8 * * ? *)
+            ScheduleExpressionTimezone: UTC
+            FlexibleTimeWindow:
+              Mode: 'OFF'
             Input: '{"period": "auto"}'
+            RetryPolicy:
+              MaximumEventAgeInSeconds: 3600
+              MaximumRetryAttempts: 2
+            DeadLetterConfig:
+              Arn: !GetAtt DeadLetterQueue.Arn
+
+  CheckFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${CheckFunction}
+      RetentionInDays: 30
+      KmsKeyId: !GetAtt BurnWatchKmsKey.Arn
 
   AdminApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","method":"$context.httpMethod","path":"$context.path","status":"$context.status","latencyMs":"$context.responseLatency"}'
+      CorsConfiguration:
+        AllowOrigins:
+          - !Sub https://${DashboardDistribution.DomainName}
+          - !Ref AllowedCorsOrigin
+        AllowMethods:
+          - GET
+          - PUT
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Authorization
+          - Content-Type
       Auth:
         Authorizers:
           CognitoAuthorizer:
@@ -146,15 +503,63 @@ Resources:
                 - !Ref UserPoolClient
         DefaultAuthorizer: CognitoAuthorizer
 
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+      KmsKeyId: !GetAtt BurnWatchKmsKey.Arn
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../src/
-      Handler: burnwatch.app.handlers.config_handler
+      Handler: burnwatch.app.handlers.api_handler
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          CHECK_FUNCTION_NAME: !Ref CheckFunction
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref RulesTable
+        - S3ReadPolicy:
+            BucketName: !Ref SummariesBucket
+        - LambdaInvokePolicy:
+            FunctionName: !Ref CheckFunction
+        - Statement:
+            - Effect: Allow
+              Action:
+                - kms:Decrypt
+                - kms:GenerateDataKey
+                - kms:DescribeKey
+              Resource: !GetAtt BurnWatchKmsKey.Arn
       Events:
+        HealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        GetProjects:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/projects
+            Method: GET
+        GetAlerts:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/alerts
+            Method: GET
+        GetSummary:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/summaries/{id}
+            Method: GET
         GetBudgets:
           Type: HttpApi
           Properties:
@@ -167,17 +572,44 @@ Resources:
             ApiId: !Ref AdminApi
             Path: /api/budgets/{project}
             Method: PUT
+        RunCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/run-check
+            Method: POST
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ApiFunction}
+      RetentionInDays: 30
+      KmsKeyId: !GetAtt BurnWatchKmsKey.Arn
 
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
-      UserPoolName: burnwatch-users
+      UserPoolName: !Sub burnwatch-users-${AWS::StackName}
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
 
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
     Properties:
       UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
       ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
 
@@ -185,18 +617,172 @@ Resources:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
       GroupName: FinOps
+      Precedence: 1
       UserPoolId: !Ref UserPool
 
   ViewerGroup:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
       GroupName: Viewer
+      Precedence: 2
       UserPoolId: !Ref UserPool
+
+  AthenaFailureMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref CheckFunctionLogGroup
+      FilterPattern: '{ $.event = "athena_query_failed" }'
+      MetricTransformations:
+        - MetricNamespace: BurnWatch
+          MetricName: AthenaQueryFailures
+          MetricValue: '1'
+
+  NotificationFailureMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref CheckFunctionLogGroup
+      FilterPattern: '{ $.event = "notification_delivery_failed" }'
+      MetricTransformations:
+        - MetricNamespace: BurnWatch
+          MetricName: NotificationDeliveryFailures
+          MetricValue: '1'
+
+  CheckFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch CheckFunction Lambda execution errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref CheckFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
+
+  CheckFunctionDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch CheckFunction duration approaching 180s timeout
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref CheckFunction
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 140000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
+
+  ScheduleMissedInvocationsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch daily scheduled check did not execute in 25 hours
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref CheckFunction
+      Statistic: Sum
+      Period: 90000
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
+
+  DlqMessagesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch DLQ has failed project checks or Lambda events
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
+
+  ApiFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch ApiFunction execution errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
+
+  AthenaFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch Athena query failure detected in structured logs
+      Namespace: BurnWatch
+      MetricName: AthenaQueryFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
+
+  NotificationFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: BurnWatch SNS/SES notification delivery failure detected
+      Namespace: BurnWatch
+      MetricName: NotificationDeliveryFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlarmsTopic
 
 Outputs:
   ApiUrl:
     Value: !Sub https://${AdminApi}.execute-api.${AWS::Region}.amazonaws.com
+  DashboardUrl:
+    Value: !Sub https://${DashboardDistribution.DomainName}
+  DashboardBucketName:
+    Value: !Ref DashboardBucket
+  CurBucketName:
+    Value: !Ref CurBucket
   SummariesBucketName:
     Value: !Ref SummariesBucket
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
   UserPoolId:
     Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  OpsAlarmsTopicArn:
+    Value: !Ref OpsAlarmsTopic

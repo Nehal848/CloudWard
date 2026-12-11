@@ -1,8 +1,10 @@
-"""Lambda-style handlers for cost checking and budget configuration."""
+"""Lambda-style handlers for cost checking, budget configuration, and API Gateway routes."""
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -10,7 +12,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from burnwatch.bootstrap import build_container
+from burnwatch.bootstrap import build_api_container, build_container
 from burnwatch.config import (
     MAX_RETRIES,
     MAX_WORKERS,
@@ -39,12 +41,64 @@ def _resolve_period(as_of: date, period: str) -> str:
     return period
 
 
+def _bounded_workers() -> int:
+    raw = os.environ.get("BURNWATCH_MAX_WORKERS")
+    if not raw:
+        return MAX_WORKERS
+    try:
+        return max(1, min(8, int(raw)))
+    except ValueError:
+        return MAX_WORKERS
+
+
+def _parse_cognito_groups(raw_groups: Any) -> set[str]:
+    if isinstance(raw_groups, list):
+        return {str(g).strip() for g in raw_groups if str(g).strip()}
+    if isinstance(raw_groups, str):
+        cleaned = raw_groups.strip().strip("[]")
+        return {g.strip().strip("'\"") for g in re.split(r"[\s,]+", cleaned) if g.strip()}
+    return set()
+
+
+def _authorize_api_request(
+    event: dict[str, Any], backend: str, require_write: bool
+) -> tuple[str | None, int, str]:
+    """Enforce Cognito JWT group RBAC when invoked via API Gateway or AWS backend."""
+    req_ctx = event.get("requestContext") or {}
+    authorizer = req_ctx.get("authorizer") or {}
+    jwt_ctx = authorizer.get("jwt") or {}
+    claims = jwt_ctx.get("claims") or authorizer.get("claims")
+
+    if claims is None:
+        if backend == "aws":
+            return None, 401, "Unauthorized: Cognito JWT claims required"
+        return str(event.get("actor") or "finops-admin"), 200, ""
+
+    groups = _parse_cognito_groups(claims.get("cognito:groups"))
+    actor = str(
+        claims.get("email")
+        or claims.get("cognito:username")
+        or claims.get("username")
+        or claims.get("sub")
+        or "cognito-user"
+    )
+    if require_write:
+        if "FinOps" not in groups:
+            return None, 403, "Forbidden: FinOps Cognito group required"
+        return actor, 200, ""
+
+    if "FinOps" not in groups and "Viewer" not in groups:
+        return None, 403, "Forbidden: Viewer or FinOps Cognito group required"
+    return actor, 200, ""
+
+
 def _evaluate_single_project(
     budget: Budget,
     service_totals: dict[str, float],
     as_of: date,
     billing_period: str,
     container: Any,
+    run_id: str,
     inject_failure: str | None,
 ) -> tuple[ProjectStatus, str]:
     """Evaluate one project and emit alert/summary if new breach."""
@@ -120,6 +174,13 @@ def _evaluate_single_project(
                     str(exc),
                     datetime.now(timezone.utc).isoformat(),
                     delivered_channels=delivered,
+                )
+                container.logger.log(
+                    run_id,
+                    budget.project_id,
+                    "notification_delivery_failed",
+                    0.0,
+                    error=str(exc),
                 )
                 raise
 
@@ -207,7 +268,7 @@ def _run_with_retries(
     for attempt in range(max_retries):
         try:
             status, outcome = _evaluate_single_project(
-                budget, service_totals, as_of, billing_period, container, inject_failure
+                budget, service_totals, as_of, billing_period, container, run_id, inject_failure
             )
             duration_ms = (time.perf_counter() - start) * 1000.0
             container.logger.log(run_id, budget.project_id, outcome, duration_ms)
@@ -233,16 +294,30 @@ def _run_with_retries(
 
 def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Lambda-style handler that runs the daily cost check across all projects."""
+    run_start = time.perf_counter()
     base_dir = Path(event.get("base_dir") or get_project_root())
-    as_of = date.fromisoformat(str(event.get("as_of") or date.today().isoformat()))
+    as_of_raw = event.get("as_of") or datetime.now(timezone.utc).date().isoformat()
+    as_of = date.fromisoformat(str(as_of_raw))
     billing_period = _resolve_period(as_of, str(event.get("period", "auto")))
     inject_failure = event.get("inject_failure")
     max_retries = int(event.get("max_retries", MAX_RETRIES))
     base_delay = float(event.get("retry_base_delay", RETRY_BASE_DELAY_SECONDS))
-    run_id = str(event.get("run_id") or uuid.uuid4().hex[:12])
+    run_id = str(event.get("run_id") or getattr(context, "aws_request_id", None) or uuid.uuid4().hex[:12])
 
     container = build_container(base_dir)
-    rows = container.usage_source.load_usage(as_of, billing_period)
+    usage_start = time.perf_counter()
+    try:
+        rows = container.usage_source.load_usage(as_of, billing_period)
+    except Exception as exc:
+        container.logger.log(
+            run_id,
+            "_usage",
+            "athena_query_failed" if container.backend == "aws" else "usage_load_failed",
+            (time.perf_counter() - usage_start) * 1000.0,
+            error=str(exc),
+        )
+        raise
+
     aggregated = aggregate_spend(rows)
     budgets = container.rule_store.list_budgets()
 
@@ -251,7 +326,7 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     suppressed = 0
     failed = 0
 
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=_bounded_workers()) as pool:
         futures = {
             pool.submit(
                 _run_with_retries,
@@ -311,13 +386,14 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         is_unassigned=True,
     )
 
+    warnings = list(getattr(container.usage_source, "warnings", []))
     result = {
         "run_id": run_id,
         "as_of": as_of.isoformat(),
         "billing_period": billing_period,
         "projects": [s.to_dict() for s in statuses],
         "unassigned": unassigned_status.to_dict(),
-        "warnings": list(getattr(container.usage_source, "warnings", [])),
+        "warnings": warnings,
         "metrics": {
             "checked": len(budgets),
             "alerts_sent": alerts_sent,
@@ -327,19 +403,153 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         },
     }
 
-    if container.backend != "aws":
+    if container.backend == "aws" and hasattr(container.summary_writer, "write_latest_status"):
+        container.summary_writer.write_latest_status(result)
+    elif container.backend != "aws":
         latest_path = base_dir / "outputs" / "latest_status.json"
         latest_path.parent.mkdir(parents=True, exist_ok=True)
         latest_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+    container.logger.log(
+        run_id,
+        "_run",
+        "check_run_completed",
+        (time.perf_counter() - run_start) * 1000.0,
+        checked=len(budgets),
+        alerts_sent=alerts_sent,
+        suppressed=suppressed,
+        failed=failed,
+        unassigned_cost=round(unassigned_cost, 2),
+        warnings_count=len(warnings),
+    )
     return result
 
 
-def config_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
-    """Lambda-style handler for reading and updating project budgets."""
-    base_dir = Path(event.get("base_dir") or get_project_root())
-    container = build_container(base_dir)
+def _json_response(status_code: int, body: Any) -> dict[str, Any]:
+    return {
+        "statusCode": status_code,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(body, indent=2),
+    }
+
+
+def _invoke_check_for_api(as_of: str, base_dir: Path) -> dict[str, Any]:
+    check_fn = os.environ.get("CHECK_FUNCTION_NAME")
+    if check_fn:
+        import boto3
+
+        client = boto3.client("lambda")
+        resp = client.invoke(
+            FunctionName=check_fn,
+            InvocationType="RequestResponse",
+            Payload=json.dumps({"as_of": as_of, "period": "auto"}).encode("utf-8"),
+        )
+        raw_payload = resp["Payload"].read().decode("utf-8")
+        if resp.get("FunctionError"):
+            raise RuntimeError(f"CheckFunction failed: {raw_payload}")
+        return json.loads(raw_payload)
+    return check_handler({"as_of": as_of, "period": "auto", "base_dir": base_dir})
+
+
+def api_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
+    """API Gateway HTTP API v2 handler enforcing Cognito group RBAC across all routes."""
     http_ctx = (event.get("requestContext") or {}).get("http") or {}
     method = str(event.get("method") or http_ctx.get("method") or "GET").upper()
+    raw_path = str(event.get("rawPath") or event.get("path") or http_ctx.get("path") or "/api/budgets")
+    if raw_path == "/api/health" and method == "GET":
+        return _json_response(200, {"status": "ok"})
+
+    backend = os.environ.get("BURNWATCH_BACKEND", "local").lower()
+    require_write = method in ("PUT", "POST")
+    actor, status_code, err_msg = _authorize_api_request(event, backend, require_write)
+    if actor is None:
+        return _json_response(status_code, {"error": err_msg})
+
+    base_dir = Path(event.get("base_dir") or get_project_root())
+    container = build_api_container(base_dir, backend=backend)
+
+    path_params = event.get("pathParameters") or {}
+    query_params = event.get("queryStringParameters") or {}
+
+    if method == "GET" and raw_path == "/api/projects":
+        if container.backend == "aws" and hasattr(container.summary_writer, "read_latest_status"):
+            data = container.summary_writer.read_latest_status()
+            if data is None:
+                today_iso = datetime.now(timezone.utc).date().isoformat()
+                data = _invoke_check_for_api(today_iso, base_dir)
+            return _json_response(200, data)
+        latest_path = base_dir / "outputs" / "latest_status.json"
+        if latest_path.exists():
+            return _json_response(200, json.loads(latest_path.read_text(encoding="utf-8")))
+        return _json_response(200, check_handler({"as_of": "2026-11-18", "period": "auto", "base_dir": base_dir}))
+
+    if method == "GET" and raw_path == "/api/alerts":
+        if container.backend == "aws" and hasattr(container.summary_writer, "list_summaries"):
+            return _json_response(200, {"alerts": container.summary_writer.list_summaries()})
+        from burnwatch.adapters.local.notifier_outbox import OutboxNotifier
+
+        return _json_response(200, {"alerts": OutboxNotifier(base_dir / "outputs" / "outbox").list_alerts()})
+
+    if method == "GET" and raw_path.startswith("/api/summaries/"):
+        summary_id = path_params.get("id") or raw_path.removeprefix("/api/summaries/")
+        summary = container.summary_writer.read(str(summary_id))
+        if summary is None:
+            return _json_response(404, {"error": f"Summary not found: {summary_id}"})
+        return _json_response(200, summary)
+
+    if method == "GET" and raw_path == "/api/budgets":
+        return _json_response(
+            200,
+            {
+                "budgets": [b.to_dict() for b in container.rule_store.list_budgets()],
+                "history": container.rule_store.get_history(),
+            },
+        )
+
+    if method == "PUT" and raw_path.startswith("/api/budgets"):
+        project_id = event.get("project_id") or path_params.get("project")
+        if not project_id and raw_path.startswith("/api/budgets/"):
+            project_id = raw_path.removeprefix("/api/budgets/")
+        if not project_id:
+            return _json_response(400, {"error": "project_id is required"})
+        raw_body = event.get("body")
+        try:
+            body = json.loads(raw_body) if isinstance(raw_body, str) else dict(raw_body or {})
+        except json.JSONDecodeError:
+            return _json_response(400, {"error": "Invalid JSON body"})
+        try:
+            updated = container.rule_store.update_budget(str(project_id), body, actor)
+            return _json_response(200, updated.to_dict())
+        except KeyError as exc:
+            return _json_response(404, {"error": str(exc)})
+        except ValueError as exc:
+            return _json_response(400, {"error": str(exc)})
+
+    if method == "POST" and raw_path == "/api/run-check":
+        as_of = str(query_params.get("as_of") or datetime.now(timezone.utc).date().isoformat())
+        try:
+            date.fromisoformat(as_of)
+            result = _invoke_check_for_api(as_of, base_dir)
+            return _json_response(200, result)
+        except ValueError as exc:
+            return _json_response(400, {"error": str(exc)})
+
+    return _json_response(404, {"error": f"Not found: {method} {raw_path}"})
+
+
+def config_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
+    """Lambda-style handler for reading and updating project budgets (backward-compatible)."""
+    backend = os.environ.get("BURNWATCH_BACKEND", "local").lower()
+    http_ctx = (event.get("requestContext") or {}).get("http") or {}
+    method = str(event.get("method") or http_ctx.get("method") or "GET").upper()
+    require_write = method in ("PUT", "POST")
+    actor, status_code, err_msg = _authorize_api_request(event, backend, require_write)
+    if actor is None:
+        return {"statusCode": status_code, "body": {"error": err_msg}}
+
+    base_dir = Path(event.get("base_dir") or get_project_root())
+    container = build_api_container(base_dir, backend=backend)
+
     path_params = event.get("pathParameters") or {}
     project_id = event.get("project_id") or path_params.get("project")
     raw_body = event.get("body")
@@ -358,9 +568,7 @@ def config_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
         if not project_id:
             return {"statusCode": 400, "body": {"error": "project_id is required"}}
         try:
-            updated = container.rule_store.update_budget(
-                str(project_id), body, str(event.get("actor") or "finops-admin")
-            )
+            updated = container.rule_store.update_budget(str(project_id), body, actor)
             return {"statusCode": 200, "body": updated.to_dict()}
         except KeyError as exc:
             return {"statusCode": 404, "body": {"error": str(exc)}}

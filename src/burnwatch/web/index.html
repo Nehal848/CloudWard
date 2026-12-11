@@ -13,11 +13,15 @@
     <div class="meta" id="runMeta">Loading status...</div>
   </div>
   <div class="controls">
-    <label class="meta">Role Token:
+    <label class="meta" id="localAuthWrap">Role Token:
       <select id="tokenSelect">
         <option value="viewer-token">Viewer (read-only)</option>
         <option value="finops-token">FinOps (read &amp; write)</option>
       </select>
+    </label>
+    <label class="meta hidden" id="cognitoAuthWrap">Cognito JWT:
+      <input type="password" id="jwtInput" placeholder="Paste Cognito ID/Access JWT">
+      <button id="saveJwtBtn" type="button">Use Token</button>
     </label>
     <input type="date" id="asOfInput" value="2026-11-18">
     <button id="runBtn">Run check</button>

@@ -3,22 +3,81 @@ const tierColor = {
   FORECAST_CRIT: 'var(--fcrit)', CRIT: 'var(--crit)'
 };
 const tokenEl = document.getElementById('tokenSelect');
+const jwtInput = document.getElementById('jwtInput');
+const localAuthWrap = document.getElementById('localAuthWrap');
+const cognitoAuthWrap = document.getElementById('cognitoAuthWrap');
 const runBtn = document.getElementById('runBtn');
 const editorEl = document.getElementById('budgetEditor');
 const statusEl = document.getElementById('statusMsg');
 
-function headers() {
-  return { 'Authorization': 'Bearer ' + tokenEl.value, 'Content-Type': 'application/json' };
+let runtimeConfig = { mode: 'local', apiBaseUrl: '' };
+
+function apiUrl(path) {
+  const base = (runtimeConfig.apiBaseUrl || '').replace(/\/+$/, '');
+  return base + path;
 }
-function isFinOps() { return tokenEl.value === 'finops-token'; }
+
+function activeToken() {
+  if (runtimeConfig.mode === 'aws') {
+    return (jwtInput?.value || sessionStorage.getItem('burnwatch_jwt') || '').trim();
+  }
+  return tokenEl.value;
+}
+
+function headers() {
+  return { 'Authorization': 'Bearer ' + activeToken(), 'Content-Type': 'application/json' };
+}
+
+function parseJwtGroups(token) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return [];
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const groups = payload['cognito:groups'];
+    return Array.isArray(groups) ? groups : [];
+  } catch {
+    return [];
+  }
+}
+
+function isFinOps() {
+  if (runtimeConfig.mode === 'aws') {
+    return parseJwtGroups(activeToken()).includes('FinOps');
+  }
+  return tokenEl.value === 'finops-token';
+}
+
+async function initConfig() {
+  try {
+    const res = await fetch('/config.json');
+    if (res.ok) {
+      const cfg = await res.json();
+      if (cfg && cfg.apiBaseUrl) {
+        runtimeConfig = { mode: cfg.mode || 'aws', apiBaseUrl: cfg.apiBaseUrl };
+      }
+    }
+  } catch {
+    // Local offline mode uses relative /api routes
+  }
+  const awsMode = runtimeConfig.mode === 'aws';
+  localAuthWrap.classList.toggle('hidden', awsMode);
+  cognitoAuthWrap.classList.toggle('hidden', !awsMode);
+  if (awsMode && sessionStorage.getItem('burnwatch_jwt')) {
+    jwtInput.value = sessionStorage.getItem('burnwatch_jwt');
+  }
+}
 
 async function loadAll() {
   editorEl.classList.toggle('hidden', !isFinOps());
   runBtn.disabled = !isFinOps();
+  if (runtimeConfig.mode === 'aws' && !activeToken()) {
+    statusEl.textContent = 'Enter Cognito JWT to load data';
+    return;
+  }
   const [projRes, alertRes, budRes] = await Promise.all([
-    fetch('/api/projects', { headers: headers() }),
-    fetch('/api/alerts', { headers: headers() }),
-    fetch('/api/budgets', { headers: headers() })
+    fetch(apiUrl('/api/projects'), { headers: headers() }),
+    fetch(apiUrl('/api/alerts'), { headers: headers() }),
+    fetch(apiUrl('/api/budgets'), { headers: headers() })
   ]);
   if (projRes.ok) renderProjects(await projRes.json());
   if (alertRes.ok) renderAlerts(await alertRes.json());
@@ -61,7 +120,8 @@ function renderAlerts(data) {
   if (!items.length) { feed.textContent = 'No alerts emitted yet.'; return; }
   feed.innerHTML = items.slice().reverse().map(a => {
     const aPct = a.pct_used !== null && a.pct_used !== undefined ? `${a.pct_used.toFixed(0)}%` : 'N/A';
-    return `<div class="alert-item"><strong>${a.project_id}</strong> [${a.display_tier}] $${a.spend.toFixed(2)} (${aPct}) &mdash; Top: ${a.top_drivers[0]?.service || 'N/A'} <span class="meta">(${a.as_of})</span></div>`;
+    const topSvc = (a.top_drivers && a.top_drivers[0]?.service) || 'N/A';
+    return `<div class="alert-item"><strong>${a.project_id}</strong> [${a.display_tier || a.tier}] $${a.spend.toFixed(2)} (${aPct}) &mdash; Top: ${topSvc} <span class="meta">(${a.as_of})</span></div>`;
   }).join('');
 }
 
@@ -76,9 +136,13 @@ function renderBudgetEditor(data) {
 }
 
 tokenEl.addEventListener('change', loadAll);
+document.getElementById('saveJwtBtn').addEventListener('click', () => {
+  sessionStorage.setItem('burnwatch_jwt', jwtInput.value.trim());
+  loadAll();
+});
 runBtn.addEventListener('click', async () => {
   statusEl.textContent = 'Running...';
-  const res = await fetch('/api/run-check?as_of=' + encodeURIComponent(document.getElementById('asOfInput').value), {
+  const res = await fetch(apiUrl('/api/run-check?as_of=' + encodeURIComponent(document.getElementById('asOfInput').value)), {
     method: 'POST', headers: headers()
   });
   statusEl.textContent = res.ok ? 'Check complete' : 'Error (' + res.status + ')';
@@ -86,7 +150,7 @@ runBtn.addEventListener('click', async () => {
 });
 document.getElementById('saveBudgetBtn').addEventListener('click', async () => {
   const proj = document.getElementById('editProject').value;
-  const res = await fetch('/api/budgets/' + encodeURIComponent(proj), {
+  const res = await fetch(apiUrl('/api/budgets/' + encodeURIComponent(proj)), {
     method: 'PUT', headers: headers(),
     body: JSON.stringify({
       monthly_budget: Number(document.getElementById('editBudget').value),
@@ -96,4 +160,5 @@ document.getElementById('saveBudgetBtn').addEventListener('click', async () => {
   statusEl.textContent = res.ok ? 'Budget updated' : 'Update failed (' + res.status + ')';
   await loadAll();
 });
-loadAll();
+
+initConfig().then(loadAll);

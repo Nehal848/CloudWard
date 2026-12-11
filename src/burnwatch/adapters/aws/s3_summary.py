@@ -1,4 +1,4 @@
-"""Amazon S3 breach summary writer adapter."""
+"""Amazon S3 breach summary and status writer adapter."""
 
 from __future__ import annotations
 
@@ -9,22 +9,45 @@ from burnwatch.models import Alert
 from burnwatch.ports import SummaryWriter
 
 
+def _default_boto_config() -> Any:
+    try:
+        from botocore.config import Config
+
+        return Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 3, "mode": "standard"})
+    except ImportError:
+        return None
+
+
 class S3SummaryWriter(SummaryWriter):
-    """Write JSON and Markdown breach summaries to Amazon S3."""
+    """Write JSON/Markdown breach summaries and latest run status to Amazon S3."""
 
     def __init__(self, bucket: str, client: Any = None) -> None:
         self.bucket = bucket
         if client is None:
             import boto3
 
-            client = boto3.client("s3")
+            cfg = _default_boto_config()
+            client = boto3.client("s3", config=cfg) if cfg is not None else boto3.client("s3")
         self.s3 = client
 
     def write(self, alert: Alert, forecast_method: str) -> tuple[str, str]:
         payload = alert.to_dict()
         payload["forecast_method"] = forecast_method
+        payload["id"] = alert.alert_id
         json_key = f"summaries/{alert.alert_id}.json"
         md_key = f"summaries/{alert.alert_id}.md"
+        drivers_md = "\n".join(
+            f"- **{d.service}**: ${d.amount:.2f} ({d.share_pct:.1f}%)" for d in alert.top_drivers
+        )
+        pct_md = f"{alert.pct_used:.1f}%" if alert.pct_used is not None else "N/A (zero budget)"
+        markdown = (
+            f"# Breach Summary: {alert.project_id} ({alert.display_tier})\n\n"
+            f"- **Summary ID**: `{alert.alert_id}`\n"
+            f"- **Billing Period**: {alert.billing_period} (as of {alert.as_of})\n"
+            f"- **Spend**: ${alert.spend:.2f} / ${alert.monthly_budget:.2f} ({pct_md})\n"
+            f"- **Trigger**: {alert.trigger}\n\n"
+            f"## Top Cost Drivers\n{drivers_md}\n"
+        )
         self.s3.put_object(
             Bucket=self.bucket,
             Key=json_key,
@@ -34,14 +57,52 @@ class S3SummaryWriter(SummaryWriter):
         self.s3.put_object(
             Bucket=self.bucket,
             Key=md_key,
-            Body=f"# {alert.project_id} ({alert.display_tier})\nSpend: ${alert.spend:.2f}\n".encode("utf-8"),
+            Body=markdown.encode("utf-8"),
             ContentType="text/markdown",
         )
         return json_key, md_key
 
     def read(self, summary_id: str) -> dict[str, Any] | None:
+        safe_id = summary_id.split("/")[-1]
         try:
-            resp = self.s3.get_object(Bucket=self.bucket, Key=f"summaries/{summary_id}.json")
+            resp = self.s3.get_object(Bucket=self.bucket, Key=f"summaries/{safe_id}.json")
+            return json.loads(resp["Body"].read().decode("utf-8"))
+        except Exception:
+            return None
+
+    def list_summaries(self, limit: int = 50) -> list[dict[str, Any]]:
+        """List recent JSON breach summaries stored under `summaries/`."""
+        if not hasattr(self.s3, "list_objects_v2"):
+            return []
+        resp = self.s3.list_objects_v2(Bucket=self.bucket, Prefix="summaries/")
+        keys = sorted(
+            (obj["Key"] for obj in resp.get("Contents", []) if obj["Key"].endswith(".json")),
+            reverse=True,
+        )[:limit]
+        items: list[dict[str, Any]] = []
+        for key in keys:
+            try:
+                obj = self.s3.get_object(Bucket=self.bucket, Key=key)
+                items.append(json.loads(obj["Body"].read().decode("utf-8")))
+            except Exception:
+                continue
+        return items
+
+    def write_latest_status(self, result: dict[str, Any]) -> str:
+        """Persist latest check run status snapshot in S3 for API Gateway reads."""
+        key = "status/latest_status.json"
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=key,
+            Body=(json.dumps(result, indent=2) + "\n").encode("utf-8"),
+            ContentType="application/json",
+        )
+        return key
+
+    def read_latest_status(self) -> dict[str, Any] | None:
+        """Read latest check run status snapshot from S3."""
+        try:
+            resp = self.s3.get_object(Bucket=self.bucket, Key="status/latest_status.json")
             return json.loads(resp["Body"].read().decode("utf-8"))
         except Exception:
             return None

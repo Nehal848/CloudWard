@@ -139,9 +139,12 @@ def test_aws_adapters_with_mocks(sample_alert: Alert) -> None:
     assert len(sns.published) == 1
 
     s3 = _FakeS3()
-    k_json, k_md = S3SummaryWriter("summaries-bucket", client=s3).write(sample_alert, "linear_run_rate")
+    writer = S3SummaryWriter("summaries-bucket", client=s3)
+    k_json, k_md = writer.write(sample_alert, "linear_run_rate")
     assert k_json.endswith(".json") and k_md.endswith(".md")
     assert len(s3.objects) == 2
+    status_key = writer.write_latest_status({"run_id": "r1", "projects": []})
+    assert status_key == "status/latest_status.json"
 
     sqs = _FakeSqs()
     msg_id = SqsDeadLetterQueue("https://sqs.example/dlq", client=sqs).push({"project_id": "lab-ml"}, "boom")
@@ -194,14 +197,23 @@ def test_dynamodb_lifecycle_and_sns_partial_retry(sample_alert: Alert) -> None:
 
 
 class _FakeAthena:
-    def __init__(self, rows: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, rows: list[dict[str, Any]] | None = None, never_finish: bool = False) -> None:
         self._rows = rows
+        self.never_finish = never_finish
+        self.last_query = ""
+        self.stopped: list[str] = []
 
     def start_query_execution(self, **kwargs: Any) -> dict[str, str]:
+        self.last_query = kwargs.get("QueryString", "")
         return {"QueryExecutionId": "q-1"}
 
     def get_query_execution(self, QueryExecutionId: str) -> dict[str, Any]:
+        if self.never_finish:
+            return {"QueryExecution": {"Status": {"State": "RUNNING"}}}
         return {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
+
+    def stop_query_execution(self, QueryExecutionId: str) -> None:
+        self.stopped.append(QueryExecutionId)
 
     def get_paginator(self, name: str) -> Any:
         rows = self._rows or [
@@ -218,13 +230,15 @@ class _FakeAthena:
 
 class _FakeDynamoResource:
     def __init__(self) -> None:
-        self.items = {"lab-ml": Budget("lab-ml", 500.0, "Maya", "maya@example.edu").to_dict()}
+        self.items: dict[str, dict[str, Any]] = {
+            "lab-ml": Budget("lab-ml", 500.0, "Maya", "maya@example.edu").to_dict()
+        }
 
     def Table(self, name: str) -> Any:
         store = self.items
 
         class _Tbl:
-            def scan(self) -> dict[str, Any]:
+            def scan(self, **kwargs: Any) -> dict[str, Any]:
                 return {"Items": list(store.values())}
 
             def get_item(self, Key: dict[str, str]) -> dict[str, Any]:
@@ -238,12 +252,36 @@ class _FakeDynamoResource:
 
 
 def test_athena_and_dynamo_rules_adapters() -> None:
-    default_src = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena())
+    fake_athena = _FakeAthena()
+    default_src = AthenaUsageSource(
+        "cur_db",
+        "cur_tbl",
+        "s3://out/",
+        client=fake_athena,
+        partition_column="billing_period",
+        project_tag_expr="element_at(resource_tags, 'user_project')",
+    )
     assert default_src.include_cur_metadata is True
     rows = default_src.load_usage(date(2026, 11, 18), "2026-11")
+    assert "billing_period = '2026-11'" in fake_athena.last_query
+    assert "element_at(resource_tags, 'user_project')" in fake_athena.last_query
     assert len(rows) == 1
     assert rows[0].project_id == "lab-ml"
     assert rows[0].unblended_cost == 42.50
+
+    # Timeout triggers stop_query_execution and raises TimeoutError
+    timeout_athena = _FakeAthena(never_finish=True)
+    timeout_src = AthenaUsageSource(
+        "cur_db",
+        "cur_tbl",
+        "s3://out/",
+        client=timeout_athena,
+        query_timeout_seconds=0.01,
+        poll_interval_seconds=0.01,
+    )
+    with pytest.raises(TimeoutError, match="exceeded timeout"):
+        timeout_src.load_usage(date(2026, 11, 18), "2026-11")
+    assert timeout_athena.stopped == ["q-1"]
 
     # Default metadata mode: deduplicates identity_line_item_id, allows Credit, rejects negative Usage, skips non-USD
     meta_rows = [
@@ -262,5 +300,9 @@ def test_athena_and_dynamo_rules_adapters() -> None:
 
     rules = DynamoRuleStore("BurnWatchRules", resource=_FakeDynamoResource())
     assert len(rules.list_budgets()) == 1
-    updated = rules.update_budget("lab-ml", {"monthly_budget": 750.0}, "finops")
+    updated = rules.update_budget("lab-ml", {"monthly_budget": 750.0}, "finops@example.edu")
     assert updated.monthly_budget == 750.0
+    history = rules.get_history()
+    assert len(history) == 1
+    assert history[0]["who"] == "finops@example.edu"
+    assert history[0]["new"]["monthly_budget"] == 750.0

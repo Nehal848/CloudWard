@@ -73,3 +73,9 @@ class FileSummaryWriter(SummaryWriter):
         if not json_path.exists():
             return None
         return json.loads(json_path.read_text(encoding="utf-8"))
+
+    def list_summaries(self, limit: int = 50) -> list[dict[str, Any]]:
+        if not self.summaries_dir.exists():
+            return []
+        files = sorted(self.summaries_dir.glob("*.json"), reverse=True)[:limit]
+        return [json.loads(p.read_text(encoding="utf-8")) for p in files]

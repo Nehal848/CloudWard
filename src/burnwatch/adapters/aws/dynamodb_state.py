@@ -47,7 +47,13 @@ class DynamoStateStore(StateStore):
         if client is None:
             import boto3
 
-            client = boto3.client("dynamodb")
+            try:
+                from botocore.config import Config
+
+                cfg = Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 3, "mode": "standard"})
+                client = boto3.client("dynamodb", config=cfg)
+            except ImportError:
+                client = boto3.client("dynamodb")
         self.client = client
 
     def put_if_absent(self, fingerprint: str, metadata: dict[str, Any]) -> bool:
