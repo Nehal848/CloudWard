@@ -1,9 +1,5 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-state/
-outbox/
-summaries/
-dlq/
-logs/
-dashboard/
+.env
+outputs/

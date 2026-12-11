@@ -1,0 +1,80 @@
+"""Single composition root switching between local offline and AWS adapters."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from burnwatch.observability.logger import JsonLinesLogger
+from burnwatch.ports import (
+    FailureQueue,
+    Notifier,
+    RuleStore,
+    StateStore,
+    SummaryWriter,
+    UsageSource,
+)
+
+
+@dataclass
+class Container:
+    """Resolved runtime dependencies for BurnWatch handlers."""
+
+    backend: str
+    usage_source: UsageSource
+    rule_store: RuleStore
+    state_store: StateStore
+    notifier: Notifier
+    summary_writer: SummaryWriter
+    failure_queue: FailureQueue
+    logger: JsonLinesLogger
+
+
+def build_container(base_dir: Path, backend: str | None = None) -> Container:
+    """Instantiate either local file-backed adapters or AWS adapters."""
+    selected = (backend or os.environ.get("BURNWATCH_BACKEND", "local")).lower()
+    if selected == "aws":
+        from burnwatch.adapters.aws.athena_usage import AthenaUsageSource
+        from burnwatch.adapters.aws.dynamodb_rules import DynamoRuleStore
+        from burnwatch.adapters.aws.dynamodb_state import DynamoStateStore
+        from burnwatch.adapters.aws.s3_summary import S3SummaryWriter
+        from burnwatch.adapters.aws.sns_ses_notifier import SnsSesNotifier
+        from burnwatch.adapters.aws.sqs_dlq import SqsDeadLetterQueue
+
+        return Container(
+            backend="aws",
+            usage_source=AthenaUsageSource(
+                os.environ["ATHENA_DATABASE"],
+                os.environ["ATHENA_TABLE"],
+                os.environ["ATHENA_OUTPUT_S3"],
+            ),
+            rule_store=DynamoRuleStore(os.environ["RULES_TABLE"]),
+            state_store=DynamoStateStore(os.environ["STATE_TABLE"]),
+            notifier=SnsSesNotifier(
+                os.environ.get("SES_SENDER_EMAIL", ""),
+                os.environ.get("SNS_TOPIC_ARN", ""),
+            ),
+            summary_writer=S3SummaryWriter(os.environ["SUMMARIES_BUCKET"]),
+            failure_queue=SqsDeadLetterQueue(os.environ["DLQ_URL"]),
+            logger=JsonLinesLogger(Path("/tmp/burnwatch.jsonl")),
+        )
+
+    from burnwatch.adapters.local.dlq_files import FileFailureQueue
+    from burnwatch.adapters.local.notifier_outbox import OutboxNotifier
+    from burnwatch.adapters.local.rules_json import JsonRuleStore
+    from burnwatch.adapters.local.state_json import JsonStateStore
+    from burnwatch.adapters.local.summary_files import FileSummaryWriter
+    from burnwatch.adapters.local.usage_csv import CsvUsageSource
+
+    outputs_dir = base_dir / "outputs"
+    return Container(
+        backend="local",
+        usage_source=CsvUsageSource(base_dir / "data" / "usage_sample.csv"),
+        rule_store=JsonRuleStore(base_dir / "data" / "budgets.json"),
+        state_store=JsonStateStore(outputs_dir / "state.json"),
+        notifier=OutboxNotifier(outputs_dir / "outbox"),
+        summary_writer=FileSummaryWriter(outputs_dir / "summaries"),
+        failure_queue=FileFailureQueue(outputs_dir / "dlq"),
+        logger=JsonLinesLogger(outputs_dir / "logs" / "burnwatch.jsonl"),
+    )

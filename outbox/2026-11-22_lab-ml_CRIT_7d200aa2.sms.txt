@@ -1,1 +1,0 @@
-BurnWatch CRIT: lab-ml at $507/$500 (101%). Top driver: EC2.

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BurnWatch — Cloud Cost Monitor</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>BurnWatch</h1>
+    <div class="meta" id="runMeta">Loading status...</div>
+  </div>
+  <div class="controls">
+    <label class="meta">Role Token:
+      <select id="tokenSelect">
+        <option value="viewer-token">Viewer (read-only)</option>
+        <option value="finops-token">FinOps (read &amp; write)</option>
+      </select>
+    </label>
+    <input type="date" id="asOfInput" value="2026-11-18">
+    <button id="runBtn">Run check</button>
+    <span class="status-msg" id="statusMsg"></span>
+  </div>
+</header>
+<main>
+  <div class="legend">
+    <span><span class="dot" style="background:var(--ok)"></span>OK (&lt;50%)</span>
+    <span><span class="dot" style="background:var(--watch)"></span>WATCH (50-79%)</span>
+    <span><span class="dot" style="background:var(--warn)"></span>WARN (80-99%)</span>
+    <span><span class="dot" style="background:var(--fcrit)"></span>CRIT (forecast &ge;100%)</span>
+    <span><span class="dot" style="background:var(--crit)"></span>CRIT (&ge;100% actual)</span>
+  </div>
+  <section class="grid" id="projectsGrid"></section>
+  <section class="two-col">
+    <div class="card">
+      <h3>Unassigned Spend</h3>
+      <div id="unassignedPanel" class="meta">Loading...</div>
+    </div>
+    <div class="card">
+      <h3>Alerts Feed</h3>
+      <div id="alertsFeed" class="meta">No alerts yet.</div>
+    </div>
+  </section>
+  <section class="card hidden" id="budgetEditor">
+    <h3>Budget Editor (FinOps)</h3>
+    <div class="controls">
+      <select id="editProject"></select>
+      <input type="number" id="editBudget" placeholder="Monthly budget ($)" min="1" step="10">
+      <input type="email" id="editEmail" placeholder="Owner email">
+      <button id="saveBudgetBtn">Save Budget</button>
+    </div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
