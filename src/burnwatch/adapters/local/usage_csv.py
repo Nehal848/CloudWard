@@ -124,6 +124,7 @@ class CsvUsageSource(UsageSource):
             return None
 
         project_id = (raw.get("resource_tags_user_project") or "").strip() or UNASSIGNED_PROJECT
+        account_id = (raw.get("line_item_usage_account_id") or "").strip() or None
         return UsageRow(
             billing_period=billing_period,
             usage_date=usage_date,
@@ -133,4 +134,5 @@ class CsvUsageSource(UsageSource):
             line_item_id=line_item_id,
             line_item_type=line_item_type,
             currency=currency,
+            account_id=account_id,
         )

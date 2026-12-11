@@ -14,6 +14,10 @@ TOP_DRIVERS_COUNT: int = 3
 # Project ID used for untagged CUR rows
 UNASSIGNED_PROJECT: str = "unassigned"
 
+# Billing data freshness lag thresholds (days between as_of and latest usage_date)
+FRESHNESS_CURRENT_MAX_LAG_DAYS: int = 1
+FRESHNESS_DELAYED_MAX_LAG_DAYS: int = 3
+
 # Retry settings for per-project check resilience
 MAX_RETRIES: int = 3
 RETRY_BASE_DELAY_SECONDS: float = 0.01

@@ -125,7 +125,12 @@ class SummaryWriter(ABC):
     """Abstract breach summary writer."""
 
     @abstractmethod
-    def write(self, alert: Alert, forecast_method: str) -> tuple[Any, Any]:
+    def write(
+        self,
+        alert: Alert,
+        forecast_method: str,
+        freshness: dict[str, Any] | None = None,
+    ) -> tuple[Any, Any]:
         """Persist JSON and Markdown summaries for `alert`."""
 
     @abstractmethod

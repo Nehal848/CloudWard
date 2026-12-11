@@ -285,16 +285,17 @@ def test_athena_and_dynamo_rules_adapters() -> None:
 
     # Default metadata mode: deduplicates identity_line_item_id, allows Credit, rejects negative Usage, skips non-USD
     meta_rows = [
-        {"Data": [{"VarCharValue": c} for c in range(9)]},
-        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "100.00", "lab-ml", "id-1", "t1", "Usage", "USD"]]},
-        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "100.00", "lab-ml", "id-1", "t1", "Usage", "USD"]]},
-        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-25.00", "lab-ml", "id-2", "t2", "Credit", "USD"]]},
-        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-15.00", "lab-ml", "id-4", "t4", "Usage", "USD"]]},
-        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "S3", "10.00", "lab-ml", "id-3", "t3", "Usage", "EUR"]]},
+        {"Data": [{"VarCharValue": c} for c in range(10)]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "100.00", "lab-ml", "id-1", "t1", "Usage", "USD", "111111111111"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "100.00", "lab-ml", "id-1", "t1", "Usage", "USD", "111111111111"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-25.00", "lab-ml", "id-2", "t2", "Credit", "USD", "111111111111"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-15.00", "lab-ml", "id-4", "t4", "Usage", "USD", "111111111111"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "S3", "10.00", "lab-ml", "id-3", "t3", "Usage", "EUR", "111111111111"]]},
     ]
     src = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena(meta_rows))
     parsed = src.load_usage(date(2026, 11, 18), "2026-11")
     assert len(parsed) == 2
+    assert parsed[0].account_id == "111111111111"
     assert sum(r.unblended_cost for r in parsed) == pytest.approx(75.0)
     assert len(src.warnings) == 3
 
@@ -306,3 +307,56 @@ def test_athena_and_dynamo_rules_adapters() -> None:
     assert len(history) == 1
     assert history[0]["who"] == "finops@example.edu"
     assert history[0]["new"]["monthly_budget"] == 750.0
+
+
+def test_csv_and_athena_parity_for_historical_and_credits(tmp_path: Any) -> None:
+    from burnwatch.adapters.local.usage_csv import CsvUsageSource
+    from burnwatch.core.finops import (
+        compute_account_breakdown,
+        compute_historical_comparison,
+        compute_tag_coverage,
+    )
+
+    csv_file = tmp_path / "cur_multi.csv"
+    csv_file.write_text(
+        "bill_billing_period_start_date,line_item_usage_start_date,line_item_product_code,"
+        "line_item_unblended_cost,resource_tags_user_project,identity_line_item_id,"
+        "identity_time_interval,line_item_line_item_type,line_item_currency_code,line_item_usage_account_id\n"
+        "2026-10-01,2026-10-18,EC2,100.00,lab-ml,o1,t1,Usage,USD,111111111111\n"
+        "2026-11-01,2026-11-18,EC2,150.00,lab-ml,n1,t1,Usage,USD,111111111111\n"
+        "2026-11-01,2026-11-18,EC2,-30.00,lab-ml,n2,t1,Credit,USD,111111111111\n"
+        "2026-11-01,2026-11-18,NAT Gateway,50.00,,n3,t1,Usage,USD,222222222222\n"
+        "2026-11-01,2026-11-18,NAT Gateway,-10.00,,n4,t1,Refund,USD,222222222222\n",
+        encoding="utf-8",
+    )
+
+    oct_rows = [
+        {"Data": [{"VarCharValue": c} for c in range(10)]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-10-01", "2026-10-18", "EC2", "100.00", "lab-ml", "o1", "t1", "Usage", "USD", "111111111111"]]},
+    ]
+    nov_rows = [
+        {"Data": [{"VarCharValue": c} for c in range(10)]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "150.00", "lab-ml", "n1", "t1", "Usage", "USD", "111111111111"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-30.00", "lab-ml", "n2", "t1", "Credit", "USD", "111111111111"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "NAT Gateway", "50.00", "", "n3", "t1", "Usage", "USD", "222222222222"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "NAT Gateway", "-10.00", "", "n4", "t1", "Refund", "USD", "222222222222"]]},
+    ]
+
+    csv_src = CsvUsageSource(csv_file)
+    csv_nov = csv_src.load_usage(date(2026, 11, 18), "2026-11")
+    csv_oct = csv_src.load_usage(date(2026, 10, 18), "2026-10")
+
+    ath_nov = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena(nov_rows)).load_usage(date(2026, 11, 18), "2026-11")
+    ath_oct = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena(oct_rows)).load_usage(date(2026, 10, 18), "2026-10")
+
+    assert csv_nov == ath_nov
+    assert csv_oct == ath_oct
+
+    budgets = {"lab-ml"}
+    assert compute_tag_coverage(csv_nov, budgets) == compute_tag_coverage(ath_nov, budgets)
+    assert compute_account_breakdown(csv_nov) == compute_account_breakdown(ath_nov)
+    assert compute_historical_comparison(
+        csv_nov, csv_oct, date(2026, 11, 18), "2026-11", "2026-10", date(2026, 10, 18), budgets
+    ) == compute_historical_comparison(
+        ath_nov, ath_oct, date(2026, 11, 18), "2026-11", "2026-10", date(2026, 10, 18), budgets
+    )

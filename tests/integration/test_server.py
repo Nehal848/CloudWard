@@ -85,6 +85,11 @@ def test_server_endpoints_and_role_checks(sample_workspace: Path) -> None:
     status, _, proj_res = _dispatch(handler_cls, "GET", "/api/projects", token="viewer-token")
     assert status == 200
     assert len(proj_res["projects"]) == 4
+    assert "allocation" in proj_res
+    assert "freshness" in proj_res
+    assert "historical" in proj_res
+    assert "account_breakdown" in proj_res
+    assert "forecast_details" in proj_res["projects"][0]
 
     status, _, alerts_res = _dispatch(handler_cls, "GET", "/api/alerts", token="viewer-token")
     assert status == 200

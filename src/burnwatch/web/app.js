@@ -88,6 +88,56 @@ function renderProjects(data) {
   document.getElementById('runMeta').textContent =
     `As of ${data.as_of} | Period ${data.billing_period} | Run ${data.run_id}`;
   document.getElementById('asOfInput').value = data.as_of;
+
+  const fr = data.freshness;
+  const frBadge = document.getElementById('freshnessBadge');
+  const frPanel = document.getElementById('freshnessPanel');
+  if (fr) {
+    frBadge.textContent = fr.status;
+    frBadge.className = `badge fresh-${fr.status}`;
+    frPanel.innerHTML =
+      `Latest usage: <strong>${fr.latest_usage_date || 'N/A'}</strong> (${fr.active_usage_days} active day(s))<br>` +
+      `Ingested: ${fr.ingested_at ? fr.ingested_at.slice(0, 19).replace('T', ' ') : 'N/A'} UTC<br>` +
+      `${fr.note}`;
+  }
+
+  const alloc = data.allocation;
+  const allocPanel = document.getElementById('allocationPanel');
+  if (alloc) {
+    const covTxt = alloc.tag_coverage_pct !== null && alloc.tag_coverage_pct !== undefined
+      ? `${alloc.tag_coverage_pct.toFixed(1)}%`
+      : 'N/A (no positive spend)';
+    const gaps = (alloc.service_attribution || [])
+      .filter(s => s.unassigned_spend > 0)
+      .slice(0, 3)
+      .map(s => {
+        const scov = s.tag_coverage_pct !== null && s.tag_coverage_pct !== undefined ? `${s.tag_coverage_pct.toFixed(0)}% cov` : 'N/A';
+        return `${s.service}: $${s.unassigned_spend.toFixed(2)} untagged (${scov})`;
+      })
+      .join('<br>') || 'No untagged services';
+    const creditsTxt = alloc.credits_total ? ` &bull; Credits: $${alloc.credits_total.toFixed(2)}` : '';
+    allocPanel.innerHTML =
+      `Tag coverage (positive spend): <strong>${covTxt}</strong><br>` +
+      `Net: $${alloc.total_spend.toFixed(2)} &bull; Tagged+: $${alloc.tagged_positive_spend.toFixed(2)} &bull; Unassigned+: $${alloc.unassigned_positive_spend.toFixed(2)}${creditsTxt}<br>` +
+      `${gaps}`;
+  }
+
+  const hist = data.historical;
+  const histPanel = document.getElementById('historicalPanel');
+  if (hist) {
+    const pctTxt = hist.mom_change_pct !== null && hist.mom_change_pct !== undefined
+      ? `${hist.mom_change_pct >= 0 ? '+' : ''}${hist.mom_change_pct.toFixed(1)}%`
+      : 'N/A';
+    const topInc = (hist.major_increases?.services || [])
+      .slice(0, 2)
+      .map(s => `${s.service}: +$${s.delta_amount.toFixed(2)}`)
+      .join(', ') || 'None';
+    histPanel.innerHTML =
+      `Current MTD: <strong>$${hist.current_spend.toFixed(2)}</strong> vs Prior Comparable MTD: $${hist.previous_spend.toFixed(2)} (<strong>${pctTxt}</strong>)<br>` +
+      `Top service increases: ${topInc}<br>` +
+      `${hist.comparison_note}`;
+  }
+
   const grid = document.getElementById('projectsGrid');
   grid.innerHTML = '';
   for (const p of data.projects) {
@@ -95,23 +145,56 @@ function renderProjects(data) {
     const pctLabel = p.pct_used !== null && p.pct_used !== undefined ? `${p.pct_used.toFixed(1)}%` : 'N/A (zero budget)';
     const fc = p.forecast_pct !== null
       ? `${p.forecast_pct.toFixed(0)}% ($${p.forecast_spend.toFixed(0)})` : 'N/A';
+    const fd = p.forecast_details;
+    const fcMeta = fd
+      ? `Forecast (${fd.methodology}, data maturity: ${fd.data_quality} — not accuracy): ${fd.days_elapsed}d elapsed / ${fd.days_remaining}d left`
+      : '';
+    const momTxt = p.mom_comparison && p.mom_comparison.mom_change_pct !== null && p.mom_comparison.mom_change_pct !== undefined
+      ? ` &bull; MTD delta: ${p.mom_comparison.mom_change_pct >= 0 ? '+' : ''}${p.mom_comparison.mom_change_pct.toFixed(1)}%`
+      : '';
     const drivers = p.top_drivers
       .map(d => `<li>${d.service}: $${d.amount.toFixed(2)} (${d.share_pct.toFixed(0)}%)</li>`).join('');
     const card = document.createElement('div');
     card.className = 'card';
     card.innerHTML = `
       <div class="card-head"><strong>${p.project_id}</strong><span class="badge tier-${p.effective_tier}">${p.display_tier}</span></div>
-      <div class="meta">$${p.spend.toFixed(2)} / $${p.monthly_budget.toFixed(0)} (${pctLabel}) &bull; Forecast: ${fc}</div>
+      <div class="meta">$${p.spend.toFixed(2)} / $${p.monthly_budget.toFixed(0)} (${pctLabel}) &bull; Forecast: ${fc}${momTxt}</div>
       <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%;background:${tierColor[p.effective_tier] || 'var(--ok)'}"></div>
       <div class="bar-marker" style="left:${pct}%"></div></div>
-      <div class="meta">Owner: ${p.owner_name} (${p.owner_email})<br>Last alert: ${p.last_alert_at || 'Never'}</div>
+      <div class="meta">Owner: ${p.owner_name} (${p.owner_email})<br>Last alert: ${p.last_alert_at || 'Never'}${fcMeta ? '<br>' + fcMeta : ''}</div>
       <ul class="drivers">${drivers}</ul>`;
     grid.appendChild(card);
   }
   const u = data.unassigned;
   const uDrivers = u.top_drivers.map(d => `${d.service}: $${d.amount.toFixed(2)}`).join(', ') || 'None';
+  const missingList = (alloc?.missing_attribution || [])
+    .map(m => `${m.project_id} (${m.reason}: $${m.spend.toFixed(2)})`)
+    .join(', ');
   document.getElementById('unassignedPanel').innerHTML =
-    `<strong>$${u.spend.toFixed(2)}</strong> untagged spend (no budget).<br>Drivers: ${uDrivers}`;
+    `<strong>$${u.spend.toFixed(2)}</strong> untagged/unbudgeted spend.<br>Drivers: ${uDrivers}` +
+    (missingList ? `<br>Missing attribution: ${missingList}` : '');
+
+  const acctCard = document.getElementById('accountsPanelCard');
+  const acctPanel = document.getElementById('accountsPanel');
+  const ab = data.account_breakdown;
+  if (ab && ab.available && (ab.accounts || []).length) {
+    acctCard.classList.remove('hidden');
+    acctPanel.innerHTML = ab.accounts.map(a => {
+      const aCov = a.tag_coverage_pct !== null && a.tag_coverage_pct !== undefined
+        ? `${a.tag_coverage_pct.toFixed(1)}% tagged` : 'N/A (no positive spend)';
+      const projLines = (a.projects || [])
+        .map(pr => `<li>${pr.project_id}: $${pr.spend.toFixed(2)}</li>`)
+        .join('');
+      return `<div class="card">
+        <div class="card-head"><strong>Account ${a.account_id}</strong><span class="meta">${aCov}</span></div>
+        <div class="meta">Total: $${a.total_spend.toFixed(2)} &bull; Unassigned: $${a.unassigned_spend.toFixed(2)}</div>
+        <ul class="drivers">${projLines}</ul>
+      </div>`;
+    }).join('');
+  } else {
+    acctCard.classList.add('hidden');
+    acctPanel.innerHTML = '';
+  }
 }
 
 function renderAlerts(data) {

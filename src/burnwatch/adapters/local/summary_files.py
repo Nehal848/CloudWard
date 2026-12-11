@@ -18,7 +18,12 @@ class FileSummaryWriter(SummaryWriter):
         self.summaries_dir = Path(summaries_dir)
         self._lock = threading.Lock()
 
-    def write(self, alert: Alert, forecast_method: str) -> tuple[Path, Path]:
+    def write(
+        self,
+        alert: Alert,
+        forecast_method: str,
+        freshness: dict[str, Any] | None = None,
+    ) -> tuple[Path, Path]:
         payload: dict[str, Any] = {
             "id": alert.alert_id,
             "project_id": alert.project_id,
@@ -38,6 +43,8 @@ class FileSummaryWriter(SummaryWriter):
             "fingerprint": alert.fingerprint,
             "created_at": alert.created_at,
         }
+        if freshness is not None:
+            payload["freshness"] = freshness
         drivers_md = "\n".join(
             f"- **{d.service}**: ${d.amount:.2f} ({d.share_pct:.1f}%)" for d in alert.top_drivers
         )
@@ -47,12 +54,18 @@ class FileSummaryWriter(SummaryWriter):
             if alert.forecast_spend is not None and alert.forecast_pct is not None
             else "N/A"
         )
+        freshness_md = (
+            f"- **Data Freshness**: {freshness.get('status')} (latest usage: {freshness.get('latest_usage_date') or 'N/A'})\n"
+            if freshness is not None
+            else ""
+        )
         markdown = (
             f"# Breach Summary: {alert.project_id} ({alert.display_tier})\n\n"
             f"- **Summary ID**: `{alert.alert_id}`\n"
             f"- **Billing Period**: {alert.billing_period} (as of {alert.as_of})\n"
             f"- **Spend**: ${alert.spend:.2f} / ${alert.monthly_budget:.2f} ({pct_md})\n"
             f"- **Forecast**: {forecast_md} (`{forecast_method}`)\n"
+            f"{freshness_md}"
             f"- **Trigger**: {alert.trigger}\n"
             f"- **Owner**: {alert.owner_name} ({alert.owner_email})\n"
             f"- **Fingerprint**: `{alert.fingerprint}`\n\n"

@@ -296,3 +296,60 @@ def test_invalid_budget_isolated_to_dlq(tmp_path: Path) -> None:
     assert res["projects"][0]["actual_tier"] == "WARN"
     dlq_files = list((tmp_path / "outputs" / "dlq").glob("*.json"))
     assert len(dlq_files) == 1
+
+
+def test_phase3_finops_pipeline_parity_multi_account_and_mom(tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "usage_sample.csv").write_text(
+        "bill_billing_period_start_date,line_item_usage_start_date,line_item_product_code,"
+        "line_item_unblended_cost,resource_tags_user_project,line_item_usage_account_id\n"
+        "2026-10-01,2026-10-18,EC2,100.00,lab-ml,111111111111\n"
+        "2026-11-01,2026-11-18,EC2,150.00,lab-ml,111111111111\n"
+        "2026-11-01,2026-11-18,S3,50.00,lab-ml,222222222222\n"
+        "2026-11-01,2026-11-18,NAT Gateway,25.00,,222222222222\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "data" / "budgets.json").write_text(
+        json.dumps({
+            "budgets": [{
+                "project_id": "lab-ml",
+                "monthly_budget": 200.0,
+                "owner_name": "Maya",
+                "owner_email": "maya@example.edu",
+            }],
+            "history": [],
+        }),
+        encoding="utf-8",
+    )
+
+    res = check_handler({"as_of": "2026-11-18", "base_dir": tmp_path})
+    assert res["allocation"]["total_spend"] == pytest.approx(225.0)
+    assert res["allocation"]["tagged_spend"] == pytest.approx(200.0)
+    assert res["allocation"]["unassigned_spend"] == pytest.approx(25.0)
+    assert res["allocation"]["tag_coverage_pct"] == pytest.approx(88.89)
+
+    assert res["freshness"]["status"] == "CURRENT"
+    assert res["freshness"]["latest_usage_date"] == "2026-11-18"
+    assert res["freshness"]["is_provisional"] is True
+
+    assert res["historical"]["previous_spend"] == pytest.approx(100.0)
+    assert res["historical"]["current_spend"] == pytest.approx(225.0)
+    assert res["historical"]["mom_change_pct"] == pytest.approx(125.0)
+
+    assert res["account_breakdown"]["available"] is True
+    accts = {a["account_id"]: a for a in res["account_breakdown"]["accounts"]}
+    assert accts["111111111111"]["total_spend"] == pytest.approx(150.0)
+    assert accts["222222222222"]["total_spend"] == pytest.approx(75.0)
+    assert accts["222222222222"]["unassigned_spend"] == pytest.approx(25.0)
+
+    # Breach summary includes freshness info
+    summaries = list((tmp_path / "outputs" / "summaries").glob("*.json"))
+    assert len(summaries) == 1
+    summary_data = json.loads(summaries[0].read_text(encoding="utf-8"))
+    assert summary_data["freshness"]["status"] == "CURRENT"
+
+    # Forecast details populated on project status
+    proj = res["projects"][0]
+    assert proj["forecast_details"]["methodology"] == "linear_run_rate"
+    assert proj["forecast_details"]["data_quality"] == "PROVISIONAL"  # 1 active day < 7
+    assert proj["forecast_details"]["historical_mtd_delta_pct"] == pytest.approx(100.0)

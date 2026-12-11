@@ -30,21 +30,34 @@ class S3SummaryWriter(SummaryWriter):
             client = boto3.client("s3", config=cfg) if cfg is not None else boto3.client("s3")
         self.s3 = client
 
-    def write(self, alert: Alert, forecast_method: str) -> tuple[str, str]:
+    def write(
+        self,
+        alert: Alert,
+        forecast_method: str,
+        freshness: dict[str, Any] | None = None,
+    ) -> tuple[str, str]:
         payload = alert.to_dict()
         payload["forecast_method"] = forecast_method
         payload["id"] = alert.alert_id
+        if freshness is not None:
+            payload["freshness"] = freshness
         json_key = f"summaries/{alert.alert_id}.json"
         md_key = f"summaries/{alert.alert_id}.md"
         drivers_md = "\n".join(
             f"- **{d.service}**: ${d.amount:.2f} ({d.share_pct:.1f}%)" for d in alert.top_drivers
         )
         pct_md = f"{alert.pct_used:.1f}%" if alert.pct_used is not None else "N/A (zero budget)"
+        freshness_md = (
+            f"- **Data Freshness**: {freshness.get('status')} (latest usage: {freshness.get('latest_usage_date') or 'N/A'})\n"
+            if freshness is not None
+            else ""
+        )
         markdown = (
             f"# Breach Summary: {alert.project_id} ({alert.display_tier})\n\n"
             f"- **Summary ID**: `{alert.alert_id}`\n"
             f"- **Billing Period**: {alert.billing_period} (as of {alert.as_of})\n"
             f"- **Spend**: ${alert.spend:.2f} / ${alert.monthly_budget:.2f} ({pct_md})\n"
+            f"{freshness_md}"
             f"- **Trigger**: {alert.trigger}\n\n"
             f"## Top Cost Drivers\n{drivers_md}\n"
         )

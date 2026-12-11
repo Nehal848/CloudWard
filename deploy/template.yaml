@@ -307,6 +307,8 @@ Resources:
               Type: timestamp
             - Name: line_item_usage_start_date
               Type: timestamp
+            - Name: line_item_usage_account_id
+              Type: string
             - Name: line_item_product_code
               Type: string
             - Name: line_item_line_item_type

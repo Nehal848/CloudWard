@@ -87,7 +87,8 @@ class AthenaUsageSource(UsageSource):
                 "SELECT bill_billing_period_start_date, line_item_usage_start_date, "
                 f"line_item_product_code, line_item_unblended_cost, {project_expr}, "
                 "identity_line_item_id, identity_time_interval, "
-                "line_item_line_item_type, line_item_currency_code "
+                "line_item_line_item_type, line_item_currency_code, "
+                "line_item_usage_account_id "
                 f"FROM {self.database}.{self.table} "
                 f"WHERE {where_sql}"
             )
@@ -166,6 +167,7 @@ class AthenaUsageSource(UsageSource):
                     self.warnings.append(f"Negative net cost ({cost})")
                     continue
 
+                account_id = cols[9].strip() or None if len(cols) > 9 else None
                 rows.append(
                     UsageRow(
                         billing_period=billing_period,
@@ -176,6 +178,7 @@ class AthenaUsageSource(UsageSource):
                         line_item_id=line_item_id,
                         line_item_type=line_item_type,
                         currency=currency,
+                        account_id=account_id,
                     )
                 )
         return rows

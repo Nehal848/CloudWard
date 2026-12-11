@@ -36,6 +36,20 @@
     <span><span class="dot" style="background:var(--fcrit)"></span>CRIT (forecast &ge;100%)</span>
     <span><span class="dot" style="background:var(--crit)"></span>CRIT (&ge;100% actual)</span>
   </div>
+  <section class="grid" id="finopsSummaryGrid">
+    <div class="card">
+      <div class="card-head"><h3>Billing Data Freshness</h3><span class="badge fresh-UNKNOWN" id="freshnessBadge">UNKNOWN</span></div>
+      <div id="freshnessPanel" class="meta">Loading...</div>
+    </div>
+    <div class="card">
+      <h3>Cost Allocation Coverage</h3>
+      <div id="allocationPanel" class="meta">Loading...</div>
+    </div>
+    <div class="card">
+      <h3>MTD vs Comparable Prior Period</h3>
+      <div id="historicalPanel" class="meta">Loading...</div>
+    </div>
+  </section>
   <section class="grid" id="projectsGrid"></section>
   <section class="two-col">
     <div class="card">
@@ -46,6 +60,10 @@
       <h3>Alerts Feed</h3>
       <div id="alertsFeed" class="meta">No alerts yet.</div>
     </div>
+  </section>
+  <section class="card hidden" id="accountsPanelCard">
+    <h3>Account-Wise Breakdown</h3>
+    <div id="accountsPanel" class="grid"></div>
   </section>
   <section class="card hidden" id="budgetEditor">
     <h3>Budget Editor (FinOps)</h3>

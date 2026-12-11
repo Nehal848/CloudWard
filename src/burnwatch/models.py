@@ -17,6 +17,7 @@ class UsageRow:
     line_item_id: str | None = None
     line_item_type: str | None = None
     currency: str = "USD"
+    account_id: str | None = None
 
 
 @dataclass
@@ -101,6 +102,8 @@ class ProjectStatus:
     fingerprint: str | None = None
     last_alert_at: str | None = None
     is_unassigned: bool = False
+    forecast_details: dict[str, Any] | None = None
+    mom_comparison: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize project status to a JSON-compatible dictionary."""

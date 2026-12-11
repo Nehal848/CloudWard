@@ -14,6 +14,8 @@ from typing import Any
 
 from burnwatch.bootstrap import build_api_container, build_container
 from burnwatch.config import (
+    FRESHNESS_CURRENT_MAX_LAG_DAYS,
+    FRESHNESS_DELAYED_MAX_LAG_DAYS,
     MAX_RETRIES,
     MAX_WORKERS,
     RETRY_BASE_DELAY_SECONDS,
@@ -22,6 +24,14 @@ from burnwatch.config import (
 )
 from burnwatch.core.aggregator import aggregate_spend, sum_services
 from burnwatch.core.drivers import compute_top_drivers
+from burnwatch.core.finops import (
+    compute_account_breakdown,
+    compute_forecast_details,
+    compute_freshness,
+    compute_historical_comparison,
+    compute_tag_coverage,
+    previous_billing_period_and_cutoff,
+)
 from burnwatch.core.fingerprint import compute_breach_id
 from burnwatch.core.forecast import compute_forecast
 from burnwatch.core.tiers import (
@@ -100,6 +110,8 @@ def _evaluate_single_project(
     container: Any,
     run_id: str,
     inject_failure: str | None,
+    freshness: dict[str, Any] | None = None,
+    proj_mom: dict[str, Any] | None = None,
 ) -> tuple[ProjectStatus, str]:
     """Evaluate one project and emit alert/summary if new breach."""
     if inject_failure == budget.project_id:
@@ -110,6 +122,19 @@ def _evaluate_single_project(
     actual_tier = compute_actual_tier(pct_used, budget.thresholds, spend=spend)
     forecast_spend, forecast_pct, forecast_method = compute_forecast(
         spend, budget.monthly_budget, as_of
+    )
+    f_status = (freshness or {}).get("status", "CURRENT")
+    f_days = (freshness or {}).get("active_usage_days")
+    f_gen_at = (freshness or {}).get("ingested_at") or datetime.now(timezone.utc).isoformat()
+    prev_mtd = proj_mom.get("previous_spend") if proj_mom and proj_mom.get("previous_spend", 0) > 0 else None
+    forecast_details = compute_forecast_details(
+        spend,
+        budget.monthly_budget,
+        as_of,
+        generated_at=f_gen_at,
+        freshness_status=f_status,
+        active_usage_days=f_days,
+        previous_mtd_spend=prev_mtd,
     )
     effective_tier = compute_effective_tier(actual_tier, forecast_pct, budget.thresholds[2])
     display_tier = format_display_tier(effective_tier)
@@ -193,7 +218,7 @@ def _evaluate_single_project(
                 now_iso=sent_iso,
                 context=context,
             )
-            container.summary_writer.write(alert, forecast_method)
+            container.summary_writer.write(alert, forecast_method, freshness=freshness)
             outcome = "alert_sent"
         else:
             outcome = "suppressed_duplicate"
@@ -220,7 +245,7 @@ def _evaluate_single_project(
                     fingerprint=breach_id,
                     created_at=str(state_data.get("last_alert_at") or now_iso),
                 )
-                container.summary_writer.write(summary_snapshot, forecast_method)
+                container.summary_writer.write(summary_snapshot, forecast_method, freshness=freshness)
     else:
         container.state_store.update_breach_context(
             breach_id, context, datetime.now(timezone.utc).isoformat()
@@ -247,6 +272,8 @@ def _evaluate_single_project(
         fingerprint=fingerprint,
         last_alert_at=container.state_store.get_last_alert_at(budget.project_id),
         is_unassigned=False,
+        forecast_details=forecast_details,
+        mom_comparison=proj_mom,
     )
     return status, outcome
 
@@ -261,6 +288,8 @@ def _run_with_retries(
     inject_failure: str | None,
     max_retries: int,
     base_delay: float,
+    freshness: dict[str, Any] | None = None,
+    proj_mom: dict[str, Any] | None = None,
 ) -> tuple[ProjectStatus | None, str]:
     """Run one project evaluation with exponential backoff; push to DLQ on final failure."""
     start = time.perf_counter()
@@ -268,7 +297,15 @@ def _run_with_retries(
     for attempt in range(max_retries):
         try:
             status, outcome = _evaluate_single_project(
-                budget, service_totals, as_of, billing_period, container, run_id, inject_failure
+                budget,
+                service_totals,
+                as_of,
+                billing_period,
+                container,
+                run_id,
+                inject_failure,
+                freshness=freshness,
+                proj_mom=proj_mom,
             )
             duration_ms = (time.perf_counter() - start) * 1000.0
             container.logger.log(run_id, budget.project_id, outcome, duration_ms)
@@ -318,8 +355,54 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         )
         raise
 
+    ingested_at = datetime.now(timezone.utc).isoformat()
+    current_warnings = list(getattr(container.usage_source, "warnings", []))
+
+    prev_period, prev_cutoff = previous_billing_period_and_cutoff(as_of, billing_period)
+    try:
+        prev_rows = container.usage_source.load_usage(prev_cutoff, prev_period)
+    except Exception:
+        prev_rows = []
+    finally:
+        if hasattr(container.usage_source, "warnings"):
+            container.usage_source.warnings = current_warnings
+
     aggregated = aggregate_spend(rows)
     budgets = container.rule_store.list_budgets()
+    budgeted_ids = {b.project_id for b in budgets}
+
+    freshness_current_lag = int(
+        event.get("freshness_current_max_lag_days")
+        or os.environ.get("FRESHNESS_CURRENT_MAX_LAG_DAYS")
+        or FRESHNESS_CURRENT_MAX_LAG_DAYS
+    )
+    freshness_delayed_lag = int(
+        event.get("freshness_delayed_max_lag_days")
+        or os.environ.get("FRESHNESS_DELAYED_MAX_LAG_DAYS")
+        or FRESHNESS_DELAYED_MAX_LAG_DAYS
+    )
+    execution_at = datetime.now(timezone.utc).isoformat()
+    freshness = compute_freshness(
+        rows,
+        as_of,
+        billing_period,
+        ingested_at=ingested_at,
+        last_execution_at=execution_at,
+        current_max_lag_days=freshness_current_lag,
+        delayed_max_lag_days=freshness_delayed_lag,
+    )
+    allocation = compute_tag_coverage(rows, budgeted_projects=budgeted_ids)
+    historical = compute_historical_comparison(
+        rows,
+        prev_rows,
+        as_of,
+        billing_period,
+        prev_period,
+        prev_cutoff,
+        budgeted_projects=budgeted_ids,
+    )
+    account_breakdown = compute_account_breakdown(rows)
+    mom_by_project = {p["project_id"]: p for p in historical["projects"]}
 
     statuses: list[ProjectStatus] = []
     alerts_sent = 0
@@ -339,6 +422,8 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
                 inject_failure,
                 max_retries,
                 base_delay,
+                freshness,
+                mom_by_project.get(budget.project_id),
             ): budget.project_id
             for budget in budgets
         }
@@ -356,7 +441,6 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     budget_order = {b.project_id: idx for idx, b in enumerate(budgets)}
     statuses.sort(key=lambda s: budget_order.get(s.project_id, 999))
 
-    budgeted_ids = {b.project_id for b in budgets}
     unassigned_services: dict[str, float] = {}
     for proj_id, svc_map in aggregated.items():
         if proj_id not in budgeted_ids:
@@ -384,15 +468,20 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         fingerprint=None,
         last_alert_at=None,
         is_unassigned=True,
+        mom_comparison=mom_by_project.get(UNASSIGNED_PROJECT),
     )
 
-    warnings = list(getattr(container.usage_source, "warnings", []))
+    warnings = current_warnings
     result = {
         "run_id": run_id,
         "as_of": as_of.isoformat(),
         "billing_period": billing_period,
         "projects": [s.to_dict() for s in statuses],
         "unassigned": unassigned_status.to_dict(),
+        "allocation": allocation,
+        "freshness": freshness,
+        "historical": historical,
+        "account_breakdown": account_breakdown,
         "warnings": warnings,
         "metrics": {
             "checked": len(budgets),
@@ -400,6 +489,8 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
             "suppressed": suppressed,
             "failed": failed,
             "unassigned_cost": round(unassigned_cost, 2),
+            "total_spend": allocation["total_spend"],
+            "tag_coverage_pct": allocation["tag_coverage_pct"],
         },
     }
 
