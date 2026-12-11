@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import OrbitalVortexCanvas from '../components/OrbitalVortexCanvas';
 import { useAuth } from '../context/AuthContext';
+import { cardMotionProps } from '../utils/cardMotion';
 
 const PROBLEM_DATA = {
   day18: {
@@ -26,6 +27,27 @@ const PROBLEM_DATA = {
 
 const TAGLINE_WORDS =
   'One shared AWS bill hides every runaway cluster. Cost Watch names the project, ranks the driver, and alerts the owner once.'.split(' ');
+
+const HOW_IT_WORKS_BAND = [
+  {
+    step: '01',
+    title: 'Daily Parquet Billing Query',
+    tag: 'S3 CUR + Athena',
+    desc: 'Reads daily Cost and Usage Report Parquet files and groups spend by user:Project and AWS service, isolating untagged resources into unassigned.',
+  },
+  {
+    step: '02',
+    title: 'Forecast & Tier Escalation',
+    tag: '50% · 80% · 100%',
+    desc: 'Maps utilization to WATCH, WARN, and CRIT, then extrapolates month end run rate and escalates early whenever forecast hits 100% or more.',
+  },
+  {
+    step: '03',
+    title: 'One Alert via SHA 256',
+    tag: 'DynamoDB + SES/SNS',
+    desc: 'Hashes project, period, tier, and top cost driver into DynamoDB with a conditional write so owners receive one clear alert with zero spam.',
+  },
+];
 
 export default function OverviewPage() {
   const { auth } = useAuth();
@@ -113,13 +135,8 @@ export default function OverviewPage() {
         <OrbitalVortexCanvas pulseCount={pulseCount} />
 
         <div className="relative z-10 max-w-6xl mx-auto">
-          <div className="max-w-[680px] mx-auto text-center flex flex-col items-center gap-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-card/90 backdrop-blur-sm border border-line caption-3 text-navyMid">
-              <span className="w-2 h-2 rounded-full bg-cobalt" />
-              <span>Cloud Resource Cost Watch</span>
-            </div>
-
-            <h1 className="heading-1 hero-heading-gradient">
+          <div className="max-w-6xl mx-auto text-center flex flex-col items-center gap-6">
+            <h1 className="hero-display-navy">
               Daily AWS spend clarity
               <br />
               without month end surprises
@@ -144,7 +161,10 @@ export default function OverviewPage() {
           </div>
 
           {/* Floating White lab_ml Live Alert Preview Card */}
-          <div className="mt-12 max-w-4xl mx-auto bg-card/95 backdrop-blur-md border border-line rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+          <div
+            {...cardMotionProps}
+            className="cloud-hover-card mt-12 max-w-4xl mx-auto bg-card/95 backdrop-blur-md border border-line rounded-3xl p-4 sm:p-6 shadow-sm space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-navyDeep">
@@ -219,7 +239,7 @@ export default function OverviewPage() {
       </section>
 
       {/* PROBLEM VS SOLUTION SECTION */}
-      <section className="py-20 px-4 sm:px-6 reveal-section">
+      <section id="problem" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-12">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">The problem</div>
@@ -230,7 +250,10 @@ export default function OverviewPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-            <article className="bg-card border border-line rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6">
+            <article
+              {...cardMotionProps}
+              className="cloud-hover-card bg-card border border-line rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6"
+            >
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 title-3 text-inkPrimary">
@@ -269,7 +292,10 @@ export default function OverviewPage() {
               </ul>
             </article>
 
-            <article className="bg-card border border-lineStrong rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6">
+            <article
+              {...cardMotionProps}
+              className="cloud-hover-card bg-card border border-lineStrong rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6"
+            >
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 title-3 text-inkPrimary">
@@ -353,8 +379,40 @@ export default function OverviewPage() {
         </div>
       </section>
 
+      {/* HOW IT WORKS OVERVIEW BAND */}
+      <section id="how-it-works" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+        <div className="max-w-6xl mx-auto space-y-10">
+          <div className="max-w-[680px] space-y-3">
+            <div className="caption-3 text-cobalt uppercase tracking-wider">How Cost Watch works</div>
+            <h2 className="heading-3 text-inkPrimary">Three automated stages from billing export to owner alert</h2>
+            <p className="body-3 text-inkSecondary">
+              Built as a lightweight serverless pipeline that runs every morning across your shared AWS account without idle servers or noisy repeat emails.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {HOW_IT_WORKS_BAND.map((item) => (
+              <article
+                key={item.step}
+                {...cardMotionProps}
+                className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="px-2.5 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-navyMid">
+                    Stage {item.step}
+                  </span>
+                  <span className="caption-5 font-mono text-cobalt">{item.tag}</span>
+                </div>
+                <h3 className="title-2 text-inkPrimary">{item.title}</h3>
+                <p className="body-6 text-inkSecondary">{item.desc}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* EXPLORE PLATFORM DIRECTORY */}
-      <section className="py-20 px-4 sm:px-6 reveal-section">
+      <section id="explore" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-8">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">Explore the platform</div>
@@ -371,7 +429,8 @@ export default function OverviewPage() {
               <Link
                 key={card.to}
                 to={auth.signedIn ? card.to : '/login'}
-                className="group bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4 hover:-translate-y-1 hover:border-lineStrong transition-transform duration-500 ease-weighted"
+                {...cardMotionProps}
+                className="cloud-hover-card group bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3">
                   <h3 className="title-2 text-inkPrimary">{card.title}</h3>
@@ -385,8 +444,11 @@ export default function OverviewPage() {
       </section>
 
       {/* MONTHLY COST & DEPLOYMENT CHECKLIST */}
-      <section className="py-20 px-4 sm:px-6 reveal-section">
-        <div className="max-w-5xl mx-auto bg-card border border-lineStrong rounded-3xl p-4 sm:p-6">
+      <section id="cost-estimate" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+        <div
+          {...cardMotionProps}
+          className="cloud-hover-card max-w-5xl mx-auto bg-card border border-lineStrong rounded-3xl p-4 sm:p-6"
+        >
           <div className="rounded-2xl bg-inset border border-line p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3">
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-card border border-line caption-3 font-mono text-navyMid">

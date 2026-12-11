@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { cardMotionProps } from '../utils/cardMotion';
 
 async function sha256Hex(message) {
   try {
@@ -190,7 +191,7 @@ export default function SimulatorPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-6 space-y-6">
-          <div className="bg-card border border-line rounded-2xl p-6 space-y-5">
+          <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <div className="flex items-center justify-between caption-1 text-inkPrimary mb-1">
@@ -258,7 +259,7 @@ export default function SimulatorPage() {
             </div>
           </div>
 
-          <div className="bg-card border border-line rounded-2xl p-6 space-y-4">
+          <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="title-3 text-inkPrimary">30 day spend and forecast trajectory</h2>
@@ -296,7 +297,7 @@ export default function SimulatorPage() {
         </div>
 
         <div className="lg:col-span-6 space-y-6">
-          <div className="bg-card border border-line rounded-2xl p-6 space-y-4">
+          <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="title-3 text-inkPrimary">Live tier and SHA 256 fingerprint</h2>
               <span className={`px-2.5 py-1 rounded-lg border caption-3 font-mono ${TIER_STYLES[state.tier]}`}>
@@ -338,7 +339,7 @@ export default function SimulatorPage() {
               <div className="h-10 w-full rounded-lg bg-inset skeleton-block" />
             </div>
           ) : (
-            <article className="bg-card border border-line rounded-2xl p-6 space-y-3">
+            <article {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
                 <span className="title-4 text-inkPrimary">SES owner email preview</span>
                 <span
@@ -366,7 +367,7 @@ export default function SimulatorPage() {
             </article>
           )}
 
-          <div className="bg-card border border-line rounded-2xl p-6 space-y-4">
+          <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="title-3 text-inkPrimary">DynamoDB conditional write ledger</h2>
               <span className="px-2.5 py-1 rounded-lg bg-inset border border-line caption-4 font-mono text-inkSecondary">
