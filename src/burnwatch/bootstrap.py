@@ -19,7 +19,7 @@ from burnwatch.ports import (
 
 @dataclass
 class Container:
-    """Resolved runtime dependencies for BurnWatch check handlers."""
+    """Resolved runtime dependencies for CloudWard check handlers."""
 
     backend: str
     usage_source: UsageSource

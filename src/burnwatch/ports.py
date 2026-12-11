@@ -1,4 +1,4 @@
-"""Port interfaces (ABCs) decoupling BurnWatch core from local and AWS adapters."""
+"""Port interfaces (ABCs) decoupling CloudWard core from local and AWS adapters."""
 
 from __future__ import annotations
 

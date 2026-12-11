@@ -1,4 +1,4 @@
-"""Rough monthly AWS cost estimator for BurnWatch."""
+"""Rough monthly AWS cost estimator for CloudWard."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def estimate_monthly_cost(projects: int, runs_per_day: int, days: int = 30) -> d
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Estimate monthly AWS cost for BurnWatch")
+    parser = argparse.ArgumentParser(description="Estimate monthly AWS cost for CloudWard")
     parser.add_argument("--projects", type=int, default=20, help="Number of monitored projects")
     parser.add_argument("--runs-per-day", type=int, default=1, help="Scheduled checks per day")
     args = parser.parse_args(argv)
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     for key in ("lambda", "athena", "dynamodb", "notifications", "storage_and_logs"):
         print(f"  {key:<18}: ${breakdown[key]:.4f}")
     print(f"  {'TOTAL':<18}: ${breakdown['total']:.4f} / month")
-    print("Disclaimer: Approximate unit prices only — verify in AWS Pricing Calculator.")
+    print("Disclaimer: Approximate unit prices only - verify in AWS Pricing Calculator.")
     return 0
 
 

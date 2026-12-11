@@ -147,7 +147,7 @@ function renderProjects(data) {
       ? `${p.forecast_pct.toFixed(0)}% ($${p.forecast_spend.toFixed(0)})` : 'N/A';
     const fd = p.forecast_details;
     const fcMeta = fd
-      ? `Forecast (${fd.methodology}, data maturity: ${fd.data_quality} — not accuracy): ${fd.days_elapsed}d elapsed / ${fd.days_remaining}d left`
+      ? `Forecast (${fd.methodology}, data maturity: ${fd.data_quality} - not accuracy): ${fd.days_elapsed}d elapsed / ${fd.days_remaining}d left`
       : '';
     const momTxt = p.mom_comparison && p.mom_comparison.mom_change_pct !== null && p.mom_comparison.mom_change_pct !== undefined
       ? ` &bull; MTD delta: ${p.mom_comparison.mom_change_pct >= 0 ? '+' : ''}${p.mom_comparison.mom_change_pct.toFixed(1)}%`

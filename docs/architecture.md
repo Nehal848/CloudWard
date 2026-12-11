@@ -1,6 +1,6 @@
-# BurnWatch Architecture
+# CloudWard Architecture
 
-BurnWatch follows a **Ports and Adapters (Hexagonal)** architecture:
+CloudWard follows a **Ports and Adapters (Hexagonal)** architecture:
 
 - **Core (`src/burnwatch/core/`)**: Pure Python functions (`aggregator`, `tiers`, `forecast`, `drivers`, `fingerprint`) with zero file I/O or network calls.
 - **Ports (`src/burnwatch/ports.py`)**: Abstract interfaces (`UsageSource`, `RuleStore`, `StateStore`, `Notifier`, `SummaryWriter`, `FailureQueue`).

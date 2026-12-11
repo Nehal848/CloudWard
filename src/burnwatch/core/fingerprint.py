@@ -1,4 +1,4 @@
-"""Breach identity and notification fingerprinting for BurnWatch."""
+"""Breach identity and notification fingerprinting for CloudWard."""
 
 from __future__ import annotations
 

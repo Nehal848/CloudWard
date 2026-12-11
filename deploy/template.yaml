@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: BurnWatch — Production-Hardened Serverless AWS Cloud Resource Cost Watch
+Description: CloudWard - Production-Hardened Serverless AWS Cloud Resource Cost Watch
 
 Parameters:
   SenderEmail:
@@ -44,10 +44,10 @@ Globals:
         SUMMARIES_BUCKET: !Ref SummariesBucket
 
 Resources:
-  BurnWatchKmsKey:
+  CloudWardKmsKey:
     Type: AWS::KMS::Key
     Properties:
-      Description: BurnWatch CMK for S3, DynamoDB, SQS, SNS, and CloudWatch Logs
+      Description: CloudWard CMK for S3, DynamoDB, SQS, SNS, and CloudWatch Logs
       EnableKeyRotation: true
       KeyPolicy:
         Version: '2012-10-17'
@@ -101,11 +101,11 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
 
-  BurnWatchKmsKeyAlias:
+  CloudWardKmsKeyAlias:
     Type: AWS::KMS::Alias
     Properties:
       AliasName: !Sub alias/burnwatch-${AWS::StackName}
-      TargetKeyId: !Ref BurnWatchKmsKey
+      TargetKeyId: !Ref CloudWardKmsKey
 
   CurBucket:
     Type: AWS::S3::Bucket
@@ -119,7 +119,7 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: aws:kms
-              KMSMasterKeyID: !Ref BurnWatchKmsKey
+              KMSMasterKeyID: !Ref CloudWardKmsKey
             BucketKeyEnabled: true
       VersioningConfiguration:
         Status: Enabled
@@ -154,7 +154,7 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: aws:kms
-              KMSMasterKeyID: !Ref BurnWatchKmsKey
+              KMSMasterKeyID: !Ref CloudWardKmsKey
             BucketKeyEnabled: true
       LifecycleConfiguration:
         Rules:
@@ -270,7 +270,7 @@ Resources:
       CatalogId: !Ref AWS::AccountId
       DatabaseInput:
         Name: !Ref CurAthenaDatabase
-        Description: Glue database for BurnWatch AWS Data Exports (CUR 2.0 Parquet)
+        Description: Glue database for CloudWard AWS Data Exports (CUR 2.0 Parquet)
 
   CurGlueTable:
     Type: AWS::Glue::Table
@@ -327,7 +327,7 @@ Resources:
       SSESpecification:
         SSEEnabled: true
         SSEType: KMS
-        KMSMasterKeyId: !Ref BurnWatchKmsKey
+        KMSMasterKeyId: !Ref CloudWardKmsKey
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -344,7 +344,7 @@ Resources:
       SSESpecification:
         SSEEnabled: true
         SSEType: KMS
-        KMSMasterKeyId: !Ref BurnWatchKmsKey
+        KMSMasterKeyId: !Ref CloudWardKmsKey
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -372,17 +372,17 @@ Resources:
     Properties:
       VisibilityTimeout: 300
       MessageRetentionPeriod: 1209600
-      KmsMasterKeyId: !Ref BurnWatchKmsKey
+      KmsMasterKeyId: !Ref CloudWardKmsKey
 
   AlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
-      KmsMasterKeyId: !Ref BurnWatchKmsKey
+      KmsMasterKeyId: !Ref CloudWardKmsKey
 
   OpsAlarmsTopic:
     Type: AWS::SNS::Topic
     Properties:
-      KmsMasterKeyId: !Ref BurnWatchKmsKey
+      KmsMasterKeyId: !Ref CloudWardKmsKey
 
   CheckFunction:
     Type: AWS::Serverless::Function
@@ -431,7 +431,7 @@ Resources:
                 - kms:Decrypt
                 - kms:GenerateDataKey
                 - kms:DescribeKey
-              Resource: !GetAtt BurnWatchKmsKey.Arn
+              Resource: !GetAtt CloudWardKmsKey.Arn
             - Effect: Allow
               Action:
                 - athena:StartQueryExecution
@@ -475,7 +475,7 @@ Resources:
     Properties:
       LogGroupName: !Sub /aws/lambda/${CheckFunction}
       RetentionInDays: 30
-      KmsKeyId: !GetAtt BurnWatchKmsKey.Arn
+      KmsKeyId: !GetAtt CloudWardKmsKey.Arn
 
   AdminApi:
     Type: AWS::Serverless::HttpApi
@@ -509,7 +509,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       RetentionInDays: 30
-      KmsKeyId: !GetAtt BurnWatchKmsKey.Arn
+      KmsKeyId: !GetAtt CloudWardKmsKey.Arn
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -534,7 +534,7 @@ Resources:
                 - kms:Decrypt
                 - kms:GenerateDataKey
                 - kms:DescribeKey
-              Resource: !GetAtt BurnWatchKmsKey.Arn
+              Resource: !GetAtt CloudWardKmsKey.Arn
       Events:
         HealthCheck:
           Type: HttpApi
@@ -604,7 +604,7 @@ Resources:
     Properties:
       LogGroupName: !Sub /aws/lambda/${ApiFunction}
       RetentionInDays: 30
-      KmsKeyId: !GetAtt BurnWatchKmsKey.Arn
+      KmsKeyId: !GetAtt CloudWardKmsKey.Arn
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -653,7 +653,7 @@ Resources:
       LogGroupName: !Ref CheckFunctionLogGroup
       FilterPattern: '{ $.event = "athena_query_failed" }'
       MetricTransformations:
-        - MetricNamespace: BurnWatch
+        - MetricNamespace: CloudWard
           MetricName: AthenaQueryFailures
           MetricValue: '1'
 
@@ -663,14 +663,14 @@ Resources:
       LogGroupName: !Ref CheckFunctionLogGroup
       FilterPattern: '{ $.event = "notification_delivery_failed" }'
       MetricTransformations:
-        - MetricNamespace: BurnWatch
+        - MetricNamespace: CloudWard
           MetricName: NotificationDeliveryFailures
           MetricValue: '1'
 
   CheckFunctionErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch CheckFunction Lambda execution errors
+      AlarmDescription: CloudWard CheckFunction Lambda execution errors
       Namespace: AWS/Lambda
       MetricName: Errors
       Dimensions:
@@ -688,7 +688,7 @@ Resources:
   CheckFunctionDurationAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch CheckFunction duration approaching 180s timeout
+      AlarmDescription: CloudWard CheckFunction duration approaching 180s timeout
       Namespace: AWS/Lambda
       MetricName: Duration
       Dimensions:
@@ -706,7 +706,7 @@ Resources:
   ScheduleMissedInvocationsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch daily scheduled check did not execute in 25 hours
+      AlarmDescription: CloudWard daily scheduled check did not execute in 25 hours
       Namespace: AWS/Lambda
       MetricName: Invocations
       Dimensions:
@@ -724,7 +724,7 @@ Resources:
   DlqMessagesAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch DLQ has failed project checks or Lambda events
+      AlarmDescription: CloudWard DLQ has failed project checks or Lambda events
       Namespace: AWS/SQS
       MetricName: ApproximateNumberOfMessagesVisible
       Dimensions:
@@ -742,7 +742,7 @@ Resources:
   ApiFunctionErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch ApiFunction execution errors
+      AlarmDescription: CloudWard ApiFunction execution errors
       Namespace: AWS/Lambda
       MetricName: Errors
       Dimensions:
@@ -760,8 +760,8 @@ Resources:
   AthenaFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch Athena query failure detected in structured logs
-      Namespace: BurnWatch
+      AlarmDescription: CloudWard Athena query failure detected in structured logs
+      Namespace: CloudWard
       MetricName: AthenaQueryFailures
       Statistic: Sum
       Period: 300
@@ -775,8 +775,8 @@ Resources:
   NotificationFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: BurnWatch SNS/SES notification delivery failure detected
-      Namespace: BurnWatch
+      AlarmDescription: CloudWard SNS/SES notification delivery failure detected
+      Namespace: CloudWard
       MetricName: NotificationDeliveryFailures
       Statistic: Sum
       Period: 300

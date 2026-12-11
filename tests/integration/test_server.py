@@ -1,4 +1,4 @@
-"""Integration tests for the BurnWatch HTTP handler and RBAC."""
+"""Integration tests for the CloudWard HTTP handler and RBAC."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def test_server_endpoints_and_role_checks(sample_workspace: Path) -> None:
     status, ctype, html = _dispatch(handler_cls, "GET", "/")
     assert status == 200
     assert "text/html" in ctype
-    assert "BurnWatch" in html
+    assert "CloudWard" in html
 
     status, _, _ = _dispatch(handler_cls, "GET", "/api/budgets")
     assert status == 401

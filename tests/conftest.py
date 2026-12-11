@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for BurnWatch unit and integration tests."""
+"""Shared pytest fixtures for CloudWard unit and integration tests."""
 
 from __future__ import annotations
 

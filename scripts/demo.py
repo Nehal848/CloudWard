@@ -1,4 +1,4 @@
-"""Run the full 5-step BurnWatch demo sequence in one command."""
+"""Run the full 5-step CloudWard demo sequence in one command."""
 
 from __future__ import annotations
 

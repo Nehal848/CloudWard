@@ -1,4 +1,4 @@
-"""Central configuration constants for BurnWatch."""
+"""Central configuration constants for CloudWard."""
 
 from pathlib import Path
 

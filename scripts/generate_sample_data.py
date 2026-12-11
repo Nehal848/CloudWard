@@ -1,4 +1,4 @@
-"""Generate deterministic CUR-style sample data and budgets for BurnWatch."""
+"""Generate deterministic CUR-style sample data and budgets for CloudWard."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-# BurnWatch AWS Architecture Mapping
+# CloudWard AWS Architecture Mapping
 
-AWS Budgets remains the account-level safety net; BurnWatch adds per-project owners, ranked cost drivers, month-end forecasting, and severity-watermarked de-duplicated alerts.
+AWS Budgets remains the account-level safety net; CloudWard adds per-project owners, ranked cost drivers, month-end forecasting, and severity-watermarked de-duplicated alerts.
 
 ## Component Mapping
 

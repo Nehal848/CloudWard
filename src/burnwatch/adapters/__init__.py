@@ -1,1 +1,1 @@
-"""Local and AWS adapter implementations for BurnWatch ports."""
+"""Local and AWS adapter implementations for CloudWard ports."""

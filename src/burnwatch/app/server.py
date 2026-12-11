@@ -35,7 +35,7 @@ def write_static_dashboard(base_dir: Path) -> Path:
 def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
     """Create a request handler class bound to `base_dir`."""
 
-    class BurnWatchHandler(BaseHTTPRequestHandler):
+    class CloudWardHandler(BaseHTTPRequestHandler):
         def _send_json(self, status: int, payload: Any) -> None:
             body = json.dumps(payload, indent=2).encode("utf-8")
             self.send_response(status)
@@ -202,7 +202,7 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
 
-    return BurnWatchHandler
+    return CloudWardHandler
 
 
 def create_server(
@@ -210,6 +210,6 @@ def create_server(
     port: int = 8080,
     base_dir: Path | None = None,
 ) -> ThreadingHTTPServer:
-    """Instantiate a ThreadingHTTPServer for BurnWatch."""
+    """Instantiate a ThreadingHTTPServer for CloudWard."""
     root = Path(base_dir) if base_dir is not None else get_project_root()
     return ThreadingHTTPServer((host, port), make_handler(root))

@@ -1,4 +1,4 @@
-"""CLI entry point to run a BurnWatch cost check for a given date."""
+"""CLI entry point to run a CloudWard cost check for a given date."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from burnwatch.app.server import write_static_dashboard
 def format_report(result: dict) -> str:
     """Format check_handler output into a readable console report."""
     lines = [
-        f"BurnWatch Check | as_of={result['as_of']} | period={result['billing_period']} | run_id={result['run_id']}",
+        f"CloudWard Check | as_of={result['as_of']} | period={result['billing_period']} | run_id={result['run_id']}",
         "-" * 78,
     ]
     for proj in result["projects"]:
@@ -57,7 +57,7 @@ def format_report(result: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run BurnWatch daily cost check")
+    parser = argparse.ArgumentParser(description="Run CloudWard daily cost check")
     parser.add_argument("--as-of", default="2026-11-18", help="Evaluation date (YYYY-MM-DD)")
     parser.add_argument("--period", default="auto", help="Billing period (YYYY-MM or auto)")
     parser.add_argument("--inject-failure", default=None, help="Project ID to force failure for demo")

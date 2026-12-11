@@ -20,7 +20,7 @@ from burnwatch.models import Budget, UsageRow
 
 
 # ---------------------------------------------------------------------------
-# Task A — Anomaly Detection Edge Cases
+# Task A - Anomaly Detection Edge Cases
 # ---------------------------------------------------------------------------
 
 
@@ -86,7 +86,7 @@ def test_anomaly_negative_credits_multiple_rows_same_day_and_escalation_in_coold
 
 
 # ---------------------------------------------------------------------------
-# Task B — Forecast Evaluation & Backtesting Edge Cases
+# Task B - Forecast Evaluation & Backtesting Edge Cases
 # ---------------------------------------------------------------------------
 
 
@@ -142,7 +142,7 @@ def test_forecast_eval_sparse_trends_zero_negative_and_month_lengths() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Task C, D & E — Recommendation Lifecycle, Persistence Isolation & Config Toggle
+# Task C, D & E - Recommendation Lifecycle, Persistence Isolation & Config Toggle
 # ---------------------------------------------------------------------------
 
 

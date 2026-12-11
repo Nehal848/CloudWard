@@ -25,7 +25,7 @@ def format_email_alert(alert: Alert) -> str:
     )
     return (
         f"To: {alert.owner_name} <{alert.owner_email}>\n"
-        f"Subject: [BurnWatch] {alert.project_id} is {alert.display_tier} ({alert.billing_period})\n\n"
+        f"Subject: [CloudWard] {alert.project_id} is {alert.display_tier} ({alert.billing_period})\n\n"
         f"Project: {alert.project_id}\n"
         f"As of: {alert.as_of} (Billing period: {alert.billing_period})\n"
         f"Tier: {alert.display_tier} (trigger: {alert.trigger})\n"
@@ -41,7 +41,7 @@ def format_sms_alert(alert: Alert) -> str:
     top_driver = alert.top_drivers[0].service if alert.top_drivers else "N/A"
     pct_label = f"{alert.pct_used:.0f}%" if alert.pct_used is not None else "N/A"
     return (
-        f"BurnWatch {alert.display_tier}: {alert.project_id} at "
+        f"CloudWard {alert.display_tier}: {alert.project_id} at "
         f"${alert.spend:.0f}/${alert.monthly_budget:.0f} ({pct_label}). "
         f"Top driver: {top_driver}."
     )

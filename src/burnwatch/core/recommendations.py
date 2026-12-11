@@ -65,7 +65,7 @@ def generate_recommendations(
                     "potential_impact": {
                         "type": "unattributed_spend_visibility",
                         "amount": round(unassigned_pos, 2),
-                        "note": "Attribution gap exposure — CUR alone cannot prove savings without resource owner review.",
+                        "note": "Attribution gap exposure - CUR alone cannot prove savings without resource owner review.",
                     },
                     "confidence": "HIGH",
                     "suggested_next_action": (
