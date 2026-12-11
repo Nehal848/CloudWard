@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PIPELINE_STEPS } from '../data/pipelineSteps';
+import { cardMotionProps } from '../utils/cardMotion';
 
 const PHASES = [
   { id: 'all', label: 'All 9 steps' },
@@ -103,7 +104,8 @@ export default function ArchitecturePage() {
                 key={s.num}
                 type="button"
                 onClick={() => setActiveIdx(idx)}
-                className={`text-left rounded-2xl p-5 border transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt active:scale-[0.98] ${
+                {...cardMotionProps}
+                className={`cloud-hover-card text-left rounded-2xl p-5 border transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt active:scale-[0.98] ${
                   selected ? 'bg-inset border-navyMid' : 'bg-card border-line hover:bg-inset'
                 }`}
               >
@@ -118,7 +120,7 @@ export default function ArchitecturePage() {
           })}
         </div>
 
-        <div className="bg-inset border border-lineStrong rounded-2xl p-4 sm:p-6 space-y-4">
+        <div {...cardMotionProps} className="cloud-hover-card bg-inset border border-lineStrong rounded-2xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="px-2.5 py-1 rounded-lg bg-navyMid text-white caption-3 font-mono">Step {currentStep.num}</span>
@@ -153,7 +155,7 @@ export default function ArchitecturePage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-6 gap-6">
-          <article className="md:col-span-3 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <article {...cardMotionProps} className="cloud-hover-card md:col-span-3 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <h3 className="title-2 text-inkPrimary">Admin side</h3>
               <p className="body-6 text-inkSecondary">A team lead signs in through Cognito and sets budgets through API Gateway and a config Lambda, which saves rules to DynamoDB.</p>
@@ -169,7 +171,7 @@ export default function ArchitecturePage() {
             </div>
           </article>
 
-          <article className="md:col-span-3 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <article {...cardMotionProps} className="cloud-hover-card md:col-span-3 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <h3 className="title-2 text-inkPrimary">Security</h3>
               <p className="body-6 text-inkSecondary">Least privilege IAM role per function, KMS encryption at rest, and strictly read only access to billing data.</p>
@@ -181,7 +183,7 @@ export default function ArchitecturePage() {
             </div>
           </article>
 
-          <article className="md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <article {...cardMotionProps} className="cloud-hover-card md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <h3 className="title-2 text-inkPrimary">Reliability</h3>
               <p className="body-6 text-inkSecondary">Failed checks route to an SQS dead letter queue and CloudWatch alarms notify operators.</p>
@@ -192,7 +194,7 @@ export default function ArchitecturePage() {
             </div>
           </article>
 
-          <article className="md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <article {...cardMotionProps} className="cloud-hover-card md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <h3 className="title-2 text-inkPrimary">Scale</h3>
               <p className="body-6 text-inkSecondary">Daily checks run in parallel per project so 50 or more teams evaluate in seconds.</p>
@@ -204,7 +206,7 @@ export default function ArchitecturePage() {
             </div>
           </article>
 
-          <article className="md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <article {...cardMotionProps} className="cloud-hover-card md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <h3 className="title-2 text-inkPrimary">Untagged spend</h3>
               <p className="body-6 text-inkSecondary">Any resource without a project tag routes to an unassigned bucket for FinOps review.</p>
@@ -217,7 +219,7 @@ export default function ArchitecturePage() {
         </div>
       </section>
 
-      <section className="bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
+      <section {...cardMotionProps} className="cloud-hover-card bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="heading-5 text-inkPrimary">Transparent monthly cost breakdown</h2>

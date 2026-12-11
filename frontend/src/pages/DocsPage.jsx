@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { cardMotionProps } from '../utils/cardMotion';
 
 const CHECKLIST_ITEMS = [
   ['1. Enable daily CUR Parquet in S3', 'Configure AWS Cost and Usage Report to deliver daily Parquet files to a private KMS encrypted S3 bucket.'],
@@ -56,7 +57,7 @@ export default function DocsPage() {
         </p>
       </header>
 
-      <section className="bg-card border border-line rounded-2xl p-6 space-y-5">
+      <section {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="title-2 text-inkPrimary">Interactive deployment checklist</h2>
@@ -88,7 +89,7 @@ export default function DocsPage() {
         <h2 className="heading-3 text-inkPrimary">Frequently asked questions</h2>
         <div className="space-y-3">
           {FAQS.map(([q, a]) => (
-            <details key={q} className="bg-card border border-line rounded-2xl p-5">
+            <details key={q} {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5">
               <summary className="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
                 <span>{q}</span>
                 <span className="faq-plus text-navyMid text-xl font-mono" aria-hidden="true">+</span>
@@ -99,7 +100,7 @@ export default function DocsPage() {
         </div>
       </section>
 
-      <section className="bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
+      <section {...cardMotionProps} className="cloud-hover-card bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
         <h2 className="title-2 text-inkPrimary">Request deployment guide</h2>
         <p className="body-6 text-inkSecondary">Get the complete Terraform module outline, Athena SQL queries, and IAM policy templates by email.</p>
         <form onSubmit={handleGuideSubmit} noValidate className="space-y-3 max-w-xl">

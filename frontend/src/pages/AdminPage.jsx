@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { cardMotionProps } from '../utils/cardMotion';
 
 const FALLBACK_PROJECTS = [
   { tag: 'lab_ml', owner: 'priya.nair@lab.edu', budget: 500, spend: 412, forecast: 687, tier: 'CRIT', driver: 'EC2', watch: 50, warn: 80, crit: 100 },
@@ -310,22 +311,22 @@ export default function AdminPage() {
       </header>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-        <div className="bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Tracked Projects</div>
           <div className="heading-4 text-navyDeep">{projects.length}</div>
           <div className="caption-5 text-inkSecondary">Tracked via user:Project</div>
         </div>
-        <div className="bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Active Breaches</div>
           <div className="heading-4 text-critText">{breachCount}</div>
           <div className="caption-5 text-critText">CRIT or WARN active</div>
         </div>
-        <div className="bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Monthly Budget Cap</div>
           <div className="heading-4 text-navyBright">${totalBudgetCap.toLocaleString()}</div>
           <div className="caption-5 text-inkSecondary">Across configured rules</div>
         </div>
-        <div className="bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Untagged Spend</div>
           <div className="heading-4 text-warnText">${untaggedTotal.toFixed(2)}</div>
           <div className="caption-5 text-inkSecondary">Pending FinOps triage</div>
@@ -339,7 +340,7 @@ export default function AdminPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-8 bg-card border border-line rounded-2xl p-6 space-y-5">
+        <section {...cardMotionProps} className="cloud-hover-card lg:col-span-8 bg-card border border-line rounded-2xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter projects by tier">
               {['ALL', 'CRIT', 'WARN', 'WATCH', 'CALM'].map((t) => (
@@ -410,7 +411,7 @@ export default function AdminPage() {
           </div>
         </section>
 
-        <section className="lg:col-span-4 bg-card border border-line rounded-2xl p-6 space-y-4">
+        <section {...cardMotionProps} className="cloud-hover-card lg:col-span-4 bg-card border border-line rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="title-2 text-inkPrimary">{editIdx >= 0 ? `Edit ${projects[editIdx].tag}` : 'Add project budget'}</h2>
             {editIdx >= 0 && (
@@ -453,7 +454,7 @@ export default function AdminPage() {
         </section>
       </div>
 
-      <section className="bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
+      <section {...cardMotionProps} className="cloud-hover-card bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="title-2 text-inkPrimary">Untagged spend triage bucket</h2>

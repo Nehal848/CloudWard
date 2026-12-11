@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import OrbitalVortexCanvas from '../components/OrbitalVortexCanvas';
 import { useAuth } from '../context/AuthContext';
+import { cardMotionProps } from '../utils/cardMotion';
 
 export default function LoginPage() {
   const { auth, login, logout } = useAuth();
@@ -58,7 +59,10 @@ export default function LoginPage() {
           </p>
 
           <div className="space-y-3">
-            <div className="rounded-xl bg-card/90 backdrop-blur-sm border border-line p-4 space-y-1">
+            <div
+              {...cardMotionProps}
+              className="cloud-hover-card rounded-xl bg-card/90 backdrop-blur-sm border border-line p-4 space-y-1"
+            >
               <div className="title-4 text-inkPrimary flex items-center justify-between">
                 <span>FinOps Lead group</span>
                 <span className="caption-5 font-mono text-cobalt bg-inset px-2 py-0.5 rounded">Read &amp; Write</span>
@@ -68,7 +72,10 @@ export default function LoginPage() {
               </p>
             </div>
 
-            <div className="rounded-xl bg-card/90 backdrop-blur-sm border border-line p-4 space-y-1">
+            <div
+              {...cardMotionProps}
+              className="cloud-hover-card rounded-xl bg-card/90 backdrop-blur-sm border border-line p-4 space-y-1"
+            >
               <div className="title-4 text-inkPrimary flex items-center justify-between">
                 <span>Viewer group</span>
                 <span className="caption-5 font-mono text-inkSecondary bg-inset px-2 py-0.5 rounded">Read Only</span>
@@ -81,7 +88,10 @@ export default function LoginPage() {
         </div>
 
         {/* Right Column: Clean White Auth Card */}
-        <div className="lg:col-span-7 bg-card/95 backdrop-blur-md border border-lineStrong rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
+        <div
+          {...cardMotionProps}
+          className="cloud-hover-card lg:col-span-7 bg-card/95 backdrop-blur-md border border-lineStrong rounded-3xl p-6 sm:p-8 shadow-sm space-y-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-line">
             <div>
               <h2 className="heading-5 text-inkPrimary">Account sign in</h2>
