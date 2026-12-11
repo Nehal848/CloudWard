@@ -51,6 +51,11 @@ def test_forecast_min_days_and_run_rate() -> None:
     assert spend_fc == pytest.approx(600.0)
     assert pct_fc == pytest.approx(120.0)
 
+    # Day 1 -> None; Leap-year February (29 days)
+    assert compute_forecast(50.0, 500.0, date(2026, 11, 1)) == (None, None, "insufficient_days")
+    leap_fc, _, _ = compute_forecast(140.0, 500.0, date(2024, 2, 14))
+    assert leap_fc == pytest.approx(290.0)
+
 
 def test_forecast_crit_logic() -> None:
     assert compute_effective_tier("WARN", 137.3) == "FORECAST_CRIT"

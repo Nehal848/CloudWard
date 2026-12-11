@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from burnwatch.adapters.local.state_json import _get_lock
 from burnwatch.models import Alert
 from burnwatch.ports import Notifier
 
@@ -49,7 +50,7 @@ class OutboxNotifier(Notifier):
 
     def __init__(self, outbox_dir: Path) -> None:
         self.outbox_dir = Path(outbox_dir)
-        self._lock = threading.Lock()
+        self._lock = _get_lock(self.outbox_dir / "alerts.json")
 
     def send(self, alert: Alert) -> list[Path]:
         written: list[Path] = []

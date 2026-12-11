@@ -222,7 +222,12 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     budget_order = {b.project_id: idx for idx, b in enumerate(budgets)}
     statuses.sort(key=lambda s: budget_order.get(s.project_id, 999))
 
-    unassigned_services = aggregated.get(UNASSIGNED_PROJECT, {})
+    budgeted_ids = {b.project_id for b in budgets}
+    unassigned_services: dict[str, float] = {}
+    for proj_id, svc_map in aggregated.items():
+        if proj_id not in budgeted_ids:
+            for svc, amt in svc_map.items():
+                unassigned_services[svc] = unassigned_services.get(svc, 0.0) + amt
     unassigned_cost = sum_services(unassigned_services)
     unassigned_status = ProjectStatus(
         project_id=UNASSIGNED_PROJECT,

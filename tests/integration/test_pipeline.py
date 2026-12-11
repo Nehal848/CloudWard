@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 
 import pytest
@@ -73,3 +75,30 @@ def test_retry_and_dlq_on_injected_failure(sample_workspace: Path) -> None:
     assert res["metrics"]["alerts_sent"] == 2
     dlq_files = list((ws / "outputs" / "dlq").glob("*.json"))
     assert len(dlq_files) == 1
+
+
+def test_parallel_runs_no_duplicate_alerts(sample_workspace: Path) -> None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(check_handler, {"as_of": "2026-11-18", "period": "auto", "base_dir": sample_workspace})
+        f2 = pool.submit(check_handler, {"as_of": "2026-11-18", "period": "auto", "base_dir": sample_workspace})
+        r1, r2 = f1.result(), f2.result()
+    assert r1["metrics"]["alerts_sent"] + r2["metrics"]["alerts_sent"] == 3
+    alerts = json.loads((sample_workspace / "outputs" / "outbox" / "alerts.json").read_text(encoding="utf-8"))
+    assert len(alerts) == 3
+
+
+def test_unbudgeted_tagged_project_folds_into_unassigned(tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "usage_sample.csv").write_text(
+        "bill_billing_period_start_date,line_item_usage_start_date,line_item_product_code,line_item_unblended_cost,resource_tags_user_project\n"
+        "2026-11-01,2026-11-18,EC2,75.00,rogue-proj\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "data" / "budgets.json").write_text(
+        json.dumps({"budgets": [{"project_id": "zero-proj", "monthly_budget": 100, "owner_name": "A", "owner_email": "a@b.com"}], "history": []}),
+        encoding="utf-8",
+    )
+    res = check_handler({"as_of": "2026-11-18", "base_dir": tmp_path})
+    assert res["projects"][0]["spend"] == 0.0
+    assert res["projects"][0]["effective_tier"] == "OK"
+    assert res["unassigned"]["spend"] == pytest.approx(75.0)

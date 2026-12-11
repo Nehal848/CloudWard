@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
 
 from burnwatch.ports import StateStore
+
+_REGISTRY_LOCK = threading.Lock()
+_PATH_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _get_lock(path: Path) -> threading.Lock:
+    resolved = path.resolve()
+    with _REGISTRY_LOCK:
+        if resolved not in _PATH_LOCKS:
+            _PATH_LOCKS[resolved] = threading.Lock()
+        return _PATH_LOCKS[resolved]
 
 
 class JsonStateStore(StateStore):
@@ -15,7 +27,7 @@ class JsonStateStore(StateStore):
 
     def __init__(self, state_path: Path) -> None:
         self.state_path = Path(state_path)
-        self._lock = threading.Lock()
+        self._lock = _get_lock(self.state_path)
 
     def _read_raw(self) -> dict[str, Any]:
         if not self.state_path.exists():
@@ -27,7 +39,9 @@ class JsonStateStore(StateStore):
 
     def _write_raw(self, data: dict[str, Any]) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        self.state_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp_path = self.state_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, self.state_path)
 
     def put_if_absent(self, fingerprint: str, metadata: dict[str, Any]) -> bool:
         with self._lock:
