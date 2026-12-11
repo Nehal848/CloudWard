@@ -11,8 +11,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from burnwatch.dashboard import write_static_dashboard
-from burnwatch.server import create_server
+from burnwatch.server import create_server, write_static_dashboard
 
 
 def main(argv: list[str] | None = None) -> int:

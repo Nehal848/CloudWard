@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -192,23 +193,56 @@ def _run_with_retries(
     return None, "failed"
 
 
+def _build_runtime_components(base_dir: Path) -> tuple[Any, Any, Any, Any, Any, Any, JsonLinesLogger]:
+    """Select local offline stores or AWS adapters based on BURNWATCH_MODE."""
+    mode = os.environ.get("BURNWATCH_MODE", "local").lower()
+    if mode == "aws":
+        from burnwatch.aws_adapters import (
+            AthenaUsageSource,
+            DynamoRuleStore,
+            DynamoStateStore,
+            S3SummaryWriter,
+            SnsSesNotifier,
+            SqsDeadLetterQueue,
+        )
+
+        return (
+            AthenaUsageSource(
+                os.environ["ATHENA_DATABASE"],
+                os.environ["ATHENA_TABLE"],
+                os.environ["ATHENA_OUTPUT_S3"],
+            ),
+            DynamoRuleStore(os.environ["RULES_TABLE"]),
+            DynamoStateStore(os.environ["STATE_TABLE"]),
+            SnsSesNotifier(os.environ.get("SES_SENDER_EMAIL", ""), os.environ.get("SNS_TOPIC_ARN", "")),
+            S3SummaryWriter(os.environ["SUMMARIES_BUCKET"]),
+            SqsDeadLetterQueue(os.environ["DLQ_URL"]),
+            JsonLinesLogger(Path("/tmp/burnwatch.jsonl")),
+        )
+    return (
+        CsvUsageSource(base_dir / "data" / "usage_sample.csv"),
+        JsonRuleStore(base_dir / "data" / "budgets.json"),
+        JsonStateStore(base_dir / "state" / "state.json"),
+        OutboxNotifier(base_dir / "outbox"),
+        SummaryWriter(base_dir / "summaries"),
+        DeadLetterQueue(base_dir / "dlq"),
+        JsonLinesLogger(base_dir / "logs" / "burnwatch.jsonl"),
+    )
+
+
 def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Lambda-style handler that runs the daily cost check across all projects."""
     base_dir = Path(event.get("base_dir") or get_project_root())
-    as_of = date.fromisoformat(str(event["as_of"]))
+    as_of = date.fromisoformat(str(event.get("as_of") or date.today().isoformat()))
     billing_period = _resolve_period(as_of, str(event.get("period", "auto")))
     inject_failure = event.get("inject_failure")
     max_retries = int(event.get("max_retries", MAX_RETRIES))
     base_delay = float(event.get("retry_base_delay", RETRY_BASE_DELAY_SECONDS))
     run_id = str(event.get("run_id") or uuid.uuid4().hex[:12])
 
-    usage_source = CsvUsageSource(base_dir / "data" / "usage_sample.csv")
-    rule_store = JsonRuleStore(base_dir / "data" / "budgets.json")
-    state_store = JsonStateStore(base_dir / "state" / "state.json")
-    notifier = OutboxNotifier(base_dir / "outbox")
-    summary_writer = SummaryWriter(base_dir / "summaries")
-    dlq = DeadLetterQueue(base_dir / "dlq")
-    logger = JsonLinesLogger(base_dir / "logs" / "burnwatch.jsonl")
+    usage_source, rule_store, state_store, notifier, summary_writer, dlq, logger = (
+        _build_runtime_components(base_dir)
+    )
 
     rows = usage_source.load_usage(as_of, billing_period)
     aggregated = aggregate_spend(rows)
@@ -294,18 +328,29 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         },
     }
 
-    latest_path = base_dir / "state" / "latest_status.json"
-    latest_path.parent.mkdir(parents=True, exist_ok=True)
-    latest_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    if os.environ.get("BURNWATCH_MODE", "local").lower() != "aws":
+        latest_path = base_dir / "state" / "latest_status.json"
+        latest_path.parent.mkdir(parents=True, exist_ok=True)
+        latest_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
 
 def config_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Lambda-style handler for reading and updating project budgets."""
     base_dir = Path(event.get("base_dir") or get_project_root())
-    rule_store = JsonRuleStore(base_dir / "data" / "budgets.json")
-    method = str(event.get("method", "GET")).upper()
-    project_id = event.get("project_id")
+    if os.environ.get("BURNWATCH_MODE", "local").lower() == "aws":
+        from burnwatch.aws_adapters import DynamoRuleStore
+
+        rule_store: Any = DynamoRuleStore(os.environ["RULES_TABLE"])
+    else:
+        rule_store = JsonRuleStore(base_dir / "data" / "budgets.json")
+
+    http_ctx = (event.get("requestContext") or {}).get("http") or {}
+    method = str(event.get("method") or http_ctx.get("method") or "GET").upper()
+    path_params = event.get("pathParameters") or {}
+    project_id = event.get("project_id") or path_params.get("project")
+    raw_body = event.get("body")
+    body = json.loads(raw_body) if isinstance(raw_body, str) else dict(raw_body or {})
 
     if method == "GET":
         return {
@@ -322,7 +367,7 @@ def config_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
         try:
             updated = rule_store.update_budget(
                 str(project_id),
-                dict(event.get("body") or {}),
+                body,
                 str(event.get("actor") or "finops-admin"),
             )
             return {"statusCode": 200, "body": updated.to_dict()}

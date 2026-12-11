@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: BurnWatch — Serverless AWS Cloud Resource Cost Watch
+
+Parameters:
+  SenderEmail:
+    Type: String
+    Default: burnwatch-alerts@example.com
+    Description: Verified SES sender email address
+  CurAthenaDatabase:
+    Type: String
+    Default: cur_database
+  CurAthenaTable:
+    Type: String
+    Default: cur_table
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 60
+    MemorySize: 256
+    Environment:
+      Variables:
+        BURNWATCH_MODE: aws
+        RULES_TABLE: !Ref RulesTable
+        STATE_TABLE: !Ref StateTable
+        SUMMARIES_BUCKET: !Ref SummariesBucket
+        DLQ_URL: !Ref DeadLetterQueue
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+        SES_SENDER_EMAIL: !Ref SenderEmail
+        ATHENA_DATABASE: !Ref CurAthenaDatabase
+        ATHENA_TABLE: !Ref CurAthenaTable
+        ATHENA_OUTPUT_S3: !Sub s3://${SummariesBucket}/athena-results/
+
+Resources:
+  CurBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  SummariesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  RulesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: project_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: project_id
+          KeyType: HASH
+
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: fingerprint
+          AttributeType: S
+      KeySchema:
+        - AttributeName: fingerprint
+          KeyType: HASH
+
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+
+  CheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: burnwatch.handlers.check_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RulesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StateTable
+        - S3CrudPolicy:
+            BucketName: !Ref SummariesBucket
+        - S3ReadPolicy:
+            BucketName: !Ref CurBucket
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt DeadLetterQueue.QueueName
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - athena:StartQueryExecution
+                - athena:GetQueryExecution
+                - athena:GetQueryResults
+                - glue:GetTable
+                - glue:GetDatabase
+                - ses:SendEmail
+              Resource: '*'
+      Events:
+        DailySchedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 8 * * ? *)
+            Input: '{"period": "auto"}'
+
+  AdminApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Auth:
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience:
+                - !Ref UserPoolClient
+        DefaultAuthorizer: CognitoAuthorizer
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: burnwatch.handlers.config_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RulesTable
+      Events:
+        GetBudgets:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/budgets
+            Method: GET
+        UpdateBudget:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/budgets/{project}
+            Method: PUT
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: burnwatch-users
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  FinOpsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: FinOps
+      UserPoolId: !Ref UserPool
+
+  ViewerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Viewer
+      UserPoolId: !Ref UserPool
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${AdminApi}.execute-api.${AWS::Region}.amazonaws.com
+  SummariesBucketName:
+    Value: !Ref SummariesBucket
+  UserPoolId:
+    Value: !Ref UserPool

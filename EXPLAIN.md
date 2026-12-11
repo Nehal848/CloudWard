@@ -32,10 +32,8 @@
   Maps directly to CloudWatch Logs for auditability and latency tracking.
 - `src/burnwatch/handlers.py`: Implements Lambda-style `check_handler` and `config_handler`.
   Runs per-project checks in parallel with retries, exponential backoff, DLQ fallback, and state deduplication.
-- `src/burnwatch/dashboard.py`: Contains the self-contained HTML/CSS/JS dashboard and writes `dashboard/index.html`.
-  Uses zero external libraries so it works completely offline.
-- `src/burnwatch/server.py`: Runs an `http.server` admin API with Bearer-token RBAC (`finops-token` vs `viewer-token`).
-  Maps to API Gateway + Cognito + Lambda in AWS.
+- `src/burnwatch/server.py`: Runs an `http.server` admin API with Bearer-token RBAC (`finops-token` vs `viewer-token`) and serves the self-contained HTML/CSS/JS dashboard (also written to `dashboard/index.html`).
+  Maps to API Gateway + Cognito + Lambda + CloudFront/S3 in AWS.
 - `scripts/generate_sample_data.py`: Deterministically generates `data/usage_sample.csv` and `data/budgets.json` using seed `42`.
 - `scripts/run_check.py`: CLI runner for `check_handler` that prints a console report and metrics line.
 - `scripts/serve.py`: CLI entry point that starts the local dashboard and admin API server.
