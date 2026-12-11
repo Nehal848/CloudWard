@@ -1,0 +1,163 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Cloud Resource Cost Watch — Phase 3 Core Check Engine
+
+Parameters:
+  CurBucketName:
+    Type: String
+    Description: Existing S3 bucket storing CUR Parquet files
+  CurAthenaDatabase:
+    Type: String
+    Default: cost_watch_cur
+  CurAthenaTable:
+    Type: String
+    Default: cur_parquet
+  SesSenderEmail:
+    Type: String
+    Default: cost-watch@example.com
+  FinOpsEmail:
+    Type: String
+    Default: finops@example.com
+  UnassignedBudgetUsd:
+    Type: Number
+    Default: 100
+
+Resources:
+  BreachArchiveBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  BudgetsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cost_watch_budgets
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: project_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: project_id
+          KeyType: HASH
+
+  AlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cost_watch_alert_fingerprints
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: fingerprint
+          AttributeType: S
+      KeySchema:
+        - AttributeName: fingerprint
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  CritAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: cost-watch-crit-alerts
+
+  CheckEngineDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: cost-watch-check-dlq
+      MessageRetentionPeriod: 1209600
+
+  CheckEngineDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: cost-watch-check-dlq-alarm
+      AlarmDescription: Triggers when any failed Cost Watch check lands in the DLQ
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt CheckEngineDLQ.QueueName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+  CostWatchCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: cost-watch-check-engine
+      CodeUri: lambdas/check_engine/
+      Handler: handler.lambda_handler
+      Runtime: python3.12
+      MemorySize: 256
+      Timeout: 120
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt CheckEngineDLQ.Arn
+      Environment:
+        Variables:
+          ATHENA_DATABASE: !Ref CurAthenaDatabase
+          ATHENA_TABLE: !Ref CurAthenaTable
+          ATHENA_OUTPUT_S3: !Sub s3://${BreachArchiveBucket}/athena-results/
+          BUDGETS_TABLE: !Ref BudgetsTable
+          ALERTS_TABLE: !Ref AlertsTable
+          ARCHIVE_BUCKET: !Ref BreachArchiveBucket
+          SES_SENDER_EMAIL: !Ref SesSenderEmail
+          SNS_TOPIC_ARN: !Ref CritAlertsTopic
+          FINOPS_EMAIL: !Ref FinOpsEmail
+          UNASSIGNED_BUDGET: !Ref UnassignedBudgetUsd
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref BudgetsTable
+        - DynamoDBWritePolicy:
+            TableName: !Ref AlertsTable
+        - S3ReadPolicy:
+            BucketName: !Ref CurBucketName
+        - S3WritePolicy:
+            BucketName: !Ref BreachArchiveBucket
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt CritAlertsTopic.TopicName
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt CheckEngineDLQ.QueueName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - athena:StartQueryExecution
+                - athena:GetQueryExecution
+                - athena:GetQueryResults
+              Resource: !Sub arn:aws:athena:${AWS::Region}:${AWS::AccountId}:workgroup/*
+            - Effect: Allow
+              Action:
+                - glue:GetDatabase
+                - glue:GetTable
+                - glue:GetPartitions
+              Resource:
+                - !Sub arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog
+                - !Sub arn:aws:glue:${AWS::Region}:${AWS::AccountId}:database/${CurAthenaDatabase}
+                - !Sub arn:aws:glue:${AWS::Region}:${AWS::AccountId}:table/${CurAthenaDatabase}/${CurAthenaTable}
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*
+      Events:
+        DailyCheckSchedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 6 * * ? *)
+            Input: '{}'
+
+Outputs:
+  CheckFunctionArn:
+    Value: !GetAtt CostWatchCheckFunction.Arn
+  DLQUrl:
+    Value: !Ref CheckEngineDLQ
+  ArchiveBucketName:
+    Value: !Ref BreachArchiveBucket
