@@ -1,0 +1,2133 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud Resource Cost Watch | Spot AWS overspend by project before the monthly bill arrives</title>
+  <meta name="description" content="Shared cloud accounts hide which team is burning budget. Cost Watch checks daily AWS spend per project, forecasts month end totals, and sends one clear alert with the exact cost driver." />
+  <meta property="og:title" content="Cloud Resource Cost Watch | AWS FinOps for shared accounts" />
+  <meta property="og:description" content="Runs on AWS serverless services for about $1 to $3 per month across 50 projects. Forecasts month end spend, ranks top cost drivers, and deduplicates alerts with SHA 256." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://placehold.co/1200x630/F4F8FD/051336?text=Cloud+Resource+Cost+Watch" />
+
+  <!-- Branded Geometric Inline SVG Favicon (Cloud + Radar Dot in #0A2259) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230A2259'/%3E%3Cpath d='M9.5 21.5h13a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 12.2 12a4.5 4.5 0 0 0-2.7 9.5Z' fill='none' stroke='%23FFFFFF' stroke-width='1.75' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='16.5' r='2.2' fill='%2360A5FA'/%3E%3C/svg%3E" />
+
+  <!-- Approved Fonts: Geist + Geist Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Phosphor Icons CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Geist"', 'system-ui', 'sans-serif'],
+            mono: ['"Geist Mono"', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            ground: '#F4F8FD',
+            card: '#FFFFFF',
+            inset: '#EAF1FA',
+            insetStrong: '#DCE8F8',
+            line: '#D5E2F2',
+            lineStrong: '#C2D5EE',
+            navyDeep: '#051336',
+            navyMid: '#0A2259',
+            navyBright: '#10327D',
+            cobalt: '#1D4ED8',
+            inkPrimary: '#051336',
+            inkSecondary: '#334866',
+            inkMuted: '#5B708E',
+            emeraldStatus: '#047857',
+            amberStatus: '#B45309',
+            crimsonStatus: '#B91C1C',
+          },
+          transitionTimingFunction: {
+            weighted: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* =========================================================================
+       1. TYPOGRAPHY & NAMED TEXT STYLE TOKENS (STRICT SCALE, ZERO ITALICS)
+    ========================================================================= */
+    * {
+      box-sizing: border-box;
+      font-style: normal;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Geist', system-ui, sans-serif;
+      background-color: #F4F8FD;
+      color: #051336;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4, h5, h6 {
+      text-wrap: balance;
+    }
+
+    p, li {
+      text-wrap: pretty;
+    }
+
+    .heading-1 { font-size: 3.75rem; line-height: 1; font-weight: 600; letter-spacing: -0.03em; }
+    .heading-2 { font-size: 3rem; line-height: 1; font-weight: 600; letter-spacing: -0.025em; }
+    .heading-3 { font-size: 2.25rem; line-height: 2.5rem; font-weight: 600; letter-spacing: -0.02em; }
+    .heading-4 { font-size: 1.875rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.015em; }
+    .heading-5 { font-size: 1.5rem; line-height: 2rem; font-weight: 600; letter-spacing: -0.01em; }
+    .heading-6 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 600; }
+
+    .title-1 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 500; }
+    .title-2 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 500; }
+    .title-3 { font-size: 1rem; line-height: 1.5rem; font-weight: 500; }
+    .title-4 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+    .title-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+
+    .body-1 { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+    .body-2 { font-size: 1rem; line-height: 1.5rem; font-weight: 500; }
+    .body-3 { font-size: 1rem; line-height: 1.5rem; font-weight: 400; }
+    .body-4 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
+    .body-5 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+    .body-6 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; }
+
+    .button-md { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+    .button-sm { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
+
+    .caption-1 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+    .caption-2 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; }
+    .caption-3 { font-size: 0.75rem; line-height: 1rem; font-weight: 600; }
+    .caption-4 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+    .caption-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 400; }
+
+    @media (max-width: 767px) {
+      .heading-1 { font-size: 2.25rem; line-height: 2.5rem; }
+      .heading-2 { font-size: 1.875rem; line-height: 2.25rem; }
+      .heading-3 { font-size: 1.5rem; line-height: 2rem; }
+    }
+
+    /* =========================================================================
+       2. ONLY ALLOWED GRADIENT: HERO HEADING 1 TEXT (#000000 -> #666666)
+    ========================================================================= */
+    .hero-heading-gradient {
+      background-image: linear-gradient(90deg, #000000 0%, #666666 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    /* =========================================================================
+       3. WEIGHTED MOTION, INTERACTIVE STATES & REDUCED MOTION
+    ========================================================================= */
+    .reveal-section {
+      opacity: 0;
+      transform: translateY(32px);
+      transition: opacity 700ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal-section.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Animated 2-Line Hamburger Toggle */
+    .burger-line {
+      transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: center;
+    }
+    .menu-open .burger-top {
+      transform: translateY(4px) rotate(45deg);
+    }
+    .menu-open .burger-bot {
+      transform: translateY(-4px) rotate(-45deg);
+    }
+
+    /* Full Height Mobile Drawer & Staggered Link Entrance (24px rise, 60ms steps) */
+    .mobile-drawer {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-16px);
+      transition: opacity 500ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .mobile-drawer.is-open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    .drawer-link {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 500ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .mobile-drawer.is-open .drawer-link {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Word by Word Scroll Tagline Reveal */
+    .reveal-word {
+      display: inline-block;
+      opacity: 0.28;
+      transition: opacity 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal-word.is-active {
+      opacity: 1;
+    }
+
+    /* Primary & Secondary Button Tokens (8px vertical, 12px horizontal padding) */
+    .btn-primary {
+      background-color: #0A2259;
+      color: #FFFFFF;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #0A2259;
+      transition: background-color 300ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-primary:hover { background-color: #10327D; }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:focus-visible { outline: 2px solid #1D4ED8; outline-offset: 2px; }
+
+    .btn-secondary {
+      background-color: #FFFFFF;
+      color: #051336;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #C2D5EE;
+      transition: background-color 300ms cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-secondary:hover { background-color: #EAF1FA; }
+    .btn-secondary:active { transform: scale(0.98); }
+    .btn-secondary:focus-visible { outline: 2px solid #1D4ED8; outline-offset: 2px; }
+
+    /* Transform-only Animated Bar Scaling */
+    .bar-fill {
+      transform-origin: left center;
+      transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Skeleton Loading Pulse */
+    @keyframes skeletonPulse {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 0.9; }
+    }
+    .skeleton-block {
+      animation: skeletonPulse 1000ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      accent-color: #0A2259;
+      cursor: pointer;
+    }
+
+    /* FAQ Plus Icon Rotation */
+    details summary::-webkit-details-marker { display: none; }
+    .faq-plus { transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1); }
+    details[open] .faq-plus { transform: rotate(45deg); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .reveal-section,
+      .mobile-drawer,
+      .drawer-link {
+        transform: none !important;
+        transition: opacity 250ms ease !important;
+      }
+      .reveal-word {
+        opacity: 1 !important;
+        transition: none !important;
+      }
+      .skeleton-block {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Skip to Content Link -->
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 btn-primary button-sm">
+    Skip to main content
+  </a>
+
+  <!-- =========================================================================
+       1. FLOATING TRANSLUCENT LIGHT NAVBAR (4-SIDED BORDER, COMPACT PILL)
+  ========================================================================= -->
+  <header class="fixed top-4 left-0 right-0 z-40 px-4 flex justify-center pointer-events-none">
+    <nav aria-label="Primary navigation" class="pointer-events-auto inline-flex items-center gap-4 sm:gap-6 bg-white/85 backdrop-blur-md border border-line rounded-2xl p-2 shadow-sm">
+      <!-- Brand Mark (Custom SVG Cloud + Radar Dot in #0A2259) -->
+      <a href="#hero" class="inline-flex items-center gap-2 px-2 py-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">
+        <span class="w-8 h-8 rounded-lg bg-navyMid inline-flex items-center justify-center shrink-0" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M7 17h10.5a3.5 3.5 0 0 0 .5-6.96A4.75 4.75 0 0 0 8.8 8.7 3.8 3.8 0 0 0 7 17Z" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round" />
+            <circle cx="12.2" cy="12.6" r="1.9" fill="#93C5FD" />
+          </svg>
+        </span>
+        <span class="title-4 text-inkPrimary whitespace-nowrap">Cost Watch</span>
+      </a>
+
+      <!-- Desktop Links with Active Section Indicator -->
+      <ul class="hidden md:flex items-center gap-1">
+        <li><a href="#problem" data-nav="problem" class="nav-link title-4 text-inkSecondary hover:text-inkPrimary px-3 py-2 rounded-lg transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">Problem</a></li>
+        <li><a href="#architecture" data-nav="architecture" class="nav-link title-4 text-inkSecondary hover:text-inkPrimary px-3 py-2 rounded-lg transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">Architecture</a></li>
+        <li><a href="#simulator" data-nav="simulator" class="nav-link title-4 text-inkSecondary hover:text-inkPrimary px-3 py-2 rounded-lg transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">Simulator</a></li>
+        <li><a href="#reliability" data-nav="reliability" class="nav-link title-4 text-inkSecondary hover:text-inkPrimary px-3 py-2 rounded-lg transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">Reliability</a></li>
+        <li><a href="#faq" data-nav="faq" class="nav-link title-4 text-inkSecondary hover:text-inkPrimary px-3 py-2 rounded-lg transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt">FAQ</a></li>
+      </ul>
+
+      <!-- Primary Header CTA + Mobile Animated Hamburger Toggle -->
+      <div class="flex items-center gap-2">
+        <a href="#checklist" class="hidden sm:inline-flex items-center btn-primary button-sm whitespace-nowrap">
+          Get setup checklist
+        </a>
+        <button
+          id="mobile-menu-btn"
+          type="button"
+          aria-label="Open navigation menu"
+          aria-expanded="false"
+          aria-controls="mobile-drawer"
+          class="md:hidden w-10 h-10 rounded-lg bg-inset border border-line inline-flex flex-col items-center justify-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt active:scale-95 transition-transform duration-300"
+        >
+          <span class="burger-line burger-top block w-5 h-0.5 bg-navyDeep rounded-full"></span>
+          <span class="burger-line burger-bot block w-5 h-0.5 bg-navyDeep rounded-full"></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Full Height Translucent Light Mobile Drawer (24px rise, 60ms stagger) -->
+  <div id="mobile-drawer" class="mobile-drawer fixed inset-0 z-30 bg-ground/95 backdrop-blur-xl pt-24 px-6 pb-8 flex flex-col justify-between md:hidden">
+    <nav aria-label="Mobile navigation" class="flex flex-col gap-6">
+      <a href="#problem" class="drawer-link heading-4 text-inkPrimary" style="transition-delay: 0ms;">Problem</a>
+      <a href="#architecture" class="drawer-link heading-4 text-inkPrimary" style="transition-delay: 60ms;">Architecture</a>
+      <a href="#simulator" class="drawer-link heading-4 text-inkPrimary" style="transition-delay: 120ms;">Simulator</a>
+      <a href="#reliability" class="drawer-link heading-4 text-inkPrimary" style="transition-delay: 180ms;">Reliability</a>
+      <a href="#faq" class="drawer-link heading-4 text-inkPrimary" style="transition-delay: 240ms;">FAQ</a>
+    </nav>
+    <div class="drawer-link" style="transition-delay: 300ms;">
+      <a href="#checklist" class="w-full inline-flex items-center justify-center btn-primary button-md">
+        Get setup checklist
+      </a>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MAIN CONTENT
+  ========================================================================= -->
+  <main id="main-content">
+
+    <!-- =======================================================================
+         2. HERO SECTION WITH DEEP DARK BLUE ORBITAL WAVE & COMET PARTICLE VORTEX
+    ======================================================================== -->
+    <section id="hero" class="relative pt-32 pb-20 px-4 sm:px-6 overflow-hidden bg-ground">
+      <!-- Full-Bleed High-DPI Orbital Wave & Comet-Tail Particle Vortex Canvas -->
+      <canvas id="vortex-particle-canvas" class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></canvas>
+
+      <div class="relative z-10 max-w-6xl mx-auto">
+        <!-- Editorial Hero Copy (Max Width 680px, Meaningful Line Breaks) -->
+        <div class="max-w-[680px] mx-auto text-center flex flex-col items-center gap-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-card/90 backdrop-blur-sm border border-line caption-3 text-navyMid">
+            <span class="w-2 h-2 rounded-full bg-cobalt"></span>
+            <span>Daily AWS cost visibility for shared accounts</span>
+          </div>
+
+          <h1 class="heading-1 hero-heading-gradient">
+            Spot AWS overspend by project<br />before the monthly bill arrives.
+          </h1>
+
+          <p class="body-3 text-inkSecondary max-w-[680px] bg-ground/75 backdrop-blur-sm rounded-xl px-4 py-2">
+            Shared cloud accounts hide which team is burning budget. Cost Watch checks daily AWS spend per project, forecasts month end totals, and sends one clear alert with the exact cost driver.
+          </p>
+
+          <!-- One Primary CTA Above the Fold + Compact Proof Line -->
+          <div class="flex flex-col items-center gap-3 pt-2">
+            <a href="#checklist" class="inline-flex items-center gap-2 btn-primary button-md">
+              <span>Get setup checklist</span>
+              <i class="ph ph-arrow-right text-lg" aria-hidden="true"></i>
+            </a>
+            <p class="caption-2 text-inkMuted bg-ground/80 backdrop-blur-sm px-3 py-1 rounded-lg">
+              Runs on AWS serverless services for about $1 to $3 per month across 50 projects
+            </p>
+          </div>
+        </div>
+
+        <!-- Crisp Light Hero Preview Card (#FFFFFF outer 24px, 16px pad -> #EAF1FA inner 8px) -->
+        <div class="mt-12 max-w-4xl mx-auto bg-card/95 backdrop-blur-md border border-line rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-navyDeep">
+                <i class="ph ph-tag text-sm text-cobalt" aria-hidden="true"></i>
+                <span>user:Project = lab_ml</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-50 border border-rose-200 caption-3 font-mono text-crimsonStatus">
+                <span class="w-2 h-2 rounded-full bg-crimsonStatus"></span>
+                <span>CRIT escalated from forecast</span>
+              </span>
+            </div>
+
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-inset border border-line caption-4 font-mono text-emeraldStatus">
+              <i class="ph ph-shield-check text-base" aria-hidden="true"></i>
+              <span>SHA 256 deduplication active</span>
+            </span>
+          </div>
+
+          <!-- 4 Metric Tiles (Nested 8px Radius) -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono">
+            <div class="rounded-lg bg-inset border border-line p-3 space-y-1">
+              <div class="caption-5 text-inkMuted">Monthly budget</div>
+              <div class="heading-5 text-navyDeep">$500</div>
+              <div class="caption-5 text-inkSecondary">Configured in DynamoDB</div>
+            </div>
+
+            <div class="rounded-lg bg-inset border border-line p-3 space-y-1">
+              <div class="caption-5 text-inkMuted">Day 18 spend</div>
+              <div class="heading-5 text-amberStatus">$412</div>
+              <div class="caption-5 text-amberStatus">82% WARN tier</div>
+            </div>
+
+            <div class="rounded-lg bg-inset border border-line p-3 space-y-1">
+              <div class="caption-5 text-inkMuted">Month end forecast</div>
+              <div class="heading-5 text-crimsonStatus">$687</div>
+              <div class="caption-5 text-crimsonStatus">137% CRIT tier</div>
+            </div>
+
+            <div class="rounded-lg bg-inset border border-line p-3 space-y-1">
+              <div class="caption-5 text-inkMuted">Top cost driver</div>
+              <div class="heading-5 text-navyBright">EC2 $236</div>
+              <div class="caption-5 text-inkSecondary">RDS $98, S3 $41</div>
+            </div>
+          </div>
+
+          <!-- Bottom Bar: Owner Routing + Pulse Wave Control -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="inline-flex items-center gap-2 caption-2 text-inkSecondary">
+              <i class="ph ph-envelope-simple text-base text-cobalt" aria-hidden="true"></i>
+              <span>One alert routed to <span class="font-mono text-navyDeep">priya.nair@lab.edu</span></span>
+            </div>
+
+            <button
+              id="pulse-wave-btn"
+              type="button"
+              class="btn-secondary button-sm inline-flex items-center gap-2"
+            >
+              <i class="ph ph-waves text-base text-cobalt" aria-hidden="true"></i>
+              <span>Pulse wave</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         3. PROBLEM VS SOLUTION SECTION (ELEVATED LIGHT SPLIT)
+    ======================================================================== -->
+    <section id="problem" class="py-20 px-4 sm:px-6 reveal-section">
+      <div class="max-w-6xl mx-auto space-y-12">
+        <div class="max-w-[680px] space-y-3">
+          <div class="caption-3 text-cobalt uppercase tracking-wider">The problem</div>
+          <h2 class="heading-3 text-inkPrimary">
+            Shared AWS accounts hide spend until the invoice is final
+          </h2>
+          <p class="body-3 text-inkSecondary">
+            Engineering teams, research labs, and student clubs share one AWS account. Without daily project attribution, nobody sees which workload is overspending until the month ends.
+          </p>
+        </div>
+
+        <!-- Two-Card Comparison (#FFFFFF outer 16px, 16px pad -> inner tiles 8px) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          <!-- Left Card: Without Cost Watch -->
+          <article class="bg-card border border-line rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6">
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-2 title-3 text-inkPrimary">
+                  <i class="ph ph-receipt text-xl text-crimsonStatus" aria-hidden="true"></i>
+                  <span>Without Cost Watch: one opaque monthly bill</span>
+                </span>
+                <span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 caption-4 font-mono text-crimsonStatus">
+                  Month end surprise
+                </span>
+              </div>
+
+              <!-- Shared Invoice Summary -->
+              <div class="rounded-lg bg-inset border border-line p-4 space-y-3 font-mono">
+                <div class="flex items-baseline justify-between pb-3 border-b border-line">
+                  <span class="caption-4 text-inkSecondary">Shared AWS Account Total</span>
+                  <span class="heading-5 text-navyDeep">$4,280.14</span>
+                </div>
+
+                <div class="space-y-2 caption-4">
+                  <div class="flex items-center justify-between rounded-lg bg-card border border-line px-3 py-2">
+                    <span class="text-inkPrimary">EC2 Compute</span>
+                    <span class="text-inkMuted">Owner unknown</span>
+                    <span class="text-navyDeep">$2,410.50</span>
+                  </div>
+                  <div class="flex items-center justify-between rounded-lg bg-card border border-line px-3 py-2">
+                    <span class="text-inkPrimary">RDS Databases</span>
+                    <span class="text-inkMuted">Owner unknown</span>
+                    <span class="text-navyDeep">$984.20</span>
+                  </div>
+                  <div class="flex items-center justify-between rounded-lg bg-card border border-line px-3 py-2">
+                    <span class="text-inkPrimary">S3 Storage</span>
+                    <span class="text-inkMuted">Owner unknown</span>
+                    <span class="text-navyDeep">$412.84</span>
+                  </div>
+                  <div class="flex items-center justify-between rounded-lg bg-card border border-line px-3 py-2">
+                    <span class="text-inkPrimary">Other Services</span>
+                    <span class="text-inkMuted">Owner unknown</span>
+                    <span class="text-navyDeep">$472.60</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3 Clear Pain Callouts -->
+            <ul class="space-y-2 body-6 text-inkSecondary">
+              <li class="flex items-start gap-2">
+                <i class="ph ph-x-circle text-lg text-crimsonStatus shrink-0 mt-0.5" aria-hidden="true"></i>
+                <span>No per project owner attribution on the consolidated bill.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i class="ph ph-x-circle text-lg text-crimsonStatus shrink-0 mt-0.5" aria-hidden="true"></i>
+                <span>Bills are reviewed only after the money is already spent.</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i class="ph ph-x-circle text-lg text-crimsonStatus shrink-0 mt-0.5" aria-hidden="true"></i>
+                <span>AWS Budgets lacks per project owners, ranked cost drivers, and alert deduplication.</span>
+              </li>
+            </ul>
+          </article>
+
+          <!-- Right Card: With Cost Watch -->
+          <article class="bg-card border border-lineStrong rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6">
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-2 title-3 text-inkPrimary">
+                  <i class="ph ph-check-circle text-xl text-cobalt" aria-hidden="true"></i>
+                  <span>With Cost Watch: daily per project attribution</span>
+                </span>
+
+                <!-- Interactive Toggle: Day 18 check vs Day 19 deduplicated -->
+                <div role="tablist" aria-label="Daily attribution check mode" class="inline-flex items-center gap-1 bg-inset border border-line rounded-lg p-1">
+                  <button type="button" role="tab" id="prob-tab-18" aria-selected="true" class="prob-tab px-2.5 py-1 rounded caption-4 font-mono bg-navyMid text-white transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+                    Day 18 check
+                  </button>
+                  <button type="button" role="tab" id="prob-tab-19" aria-selected="false" class="prob-tab px-2.5 py-1 rounded caption-4 font-mono text-inkSecondary hover:text-inkPrimary transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+                    Day 19 deduplicated
+                  </button>
+                </div>
+              </div>
+
+              <!-- 4 Live Project Rows -->
+              <div id="prob-rows" class="space-y-3">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+
+            <div id="prob-footnote" class="rounded-lg bg-inset border border-line p-3 caption-2 text-inkSecondary flex items-center gap-2">
+              <i class="ph ph-info text-base text-cobalt shrink-0" aria-hidden="true"></i>
+              <span>Day 18: lab_ml escalated to CRIT on $687 forecast. One alert dispatched to Priya Nair.</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         4. MANDATORY WORD BY WORD SCROLL TAGLINE REVEAL
+    ======================================================================== -->
+    <section id="tagline-reveal" class="relative py-24 px-4 sm:px-6 overflow-hidden">
+      <!-- Subtle Minimal Deep Blue Concentric Orbital Arc Lines (10% opacity SVG) -->
+      <div class="absolute inset-0 pointer-events-none flex items-center justify-center opacity-10" aria-hidden="true">
+        <svg width="960" height="320" viewBox="0 0 960 320" fill="none" class="max-w-full h-auto">
+          <ellipse cx="480" cy="160" rx="440" ry="120" stroke="#051336" stroke-width="1.25" />
+          <ellipse cx="480" cy="160" rx="350" ry="92" stroke="#0A2259" stroke-width="1.25" />
+          <ellipse cx="480" cy="160" rx="260" ry="64" stroke="#1D4ED8" stroke-width="1.25" />
+        </svg>
+      </div>
+
+      <div class="relative z-10 max-w-6xl mx-auto">
+        <div class="max-w-[680px] mx-auto text-center">
+          <p id="tagline-text" class="heading-2 text-navyDeep" aria-label="One daily check per project. One clear owner alert. Zero repeat noise.">
+            One daily check per project.<br />
+            One clear owner alert.<br />
+            Zero repeat noise.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         5. ARCHITECTURE / HOW IT WORKS (ELEVATED 9 STEP SERVERLESS PIPELINE)
+    ======================================================================== -->
+    <section id="architecture" class="py-20 px-4 sm:px-6 reveal-section">
+      <div class="max-w-6xl mx-auto space-y-8">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div class="max-w-[680px] space-y-3">
+            <div class="caption-3 text-cobalt uppercase tracking-wider">Serverless architecture</div>
+            <h2 class="heading-3 text-inkPrimary">
+              Nine automated steps from raw Parquet files to one owner alert
+            </h2>
+          </div>
+
+          <button id="pipe-run-btn" type="button" class="btn-primary button-sm inline-flex items-center gap-2 self-start lg:self-auto">
+            <i class="ph ph-play text-base" aria-hidden="true"></i>
+            <span>Run daily check</span>
+          </button>
+        </div>
+
+        <!-- Interactive Phase Filter Tabs -->
+        <div role="tablist" aria-label="Pipeline phase filters" class="flex flex-wrap items-center gap-2">
+          <button type="button" role="tab" data-phase="all" aria-selected="true" class="phase-btn px-3 py-2 rounded-lg border border-navyMid bg-navyMid text-white caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+            All 9 steps
+          </button>
+          <button type="button" role="tab" data-phase="1" aria-selected="false" class="phase-btn px-3 py-2 rounded-lg border border-line bg-card text-inkSecondary hover:bg-inset caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+            Phase 1 Collect and measure
+          </button>
+          <button type="button" role="tab" data-phase="2" aria-selected="false" class="phase-btn px-3 py-2 rounded-lg border border-line bg-card text-inkSecondary hover:bg-inset caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+            Phase 2 Forecast and rank
+          </button>
+          <button type="button" role="tab" data-phase="3" aria-selected="false" class="phase-btn px-3 py-2 rounded-lg border border-line bg-card text-inkSecondary hover:bg-inset caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+            Phase 3 Deduplicate and notify
+          </button>
+        </div>
+
+        <!-- Interactive 3x3 Step Grid -->
+        <div id="pipeline-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Light #EAF1FA Live AWS Step Inspector (Nested White Code Pane, NO Black Box) -->
+        <div class="bg-inset border border-lineStrong rounded-2xl p-4 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <span id="insp-badge" class="px-2.5 py-1 rounded-lg bg-navyMid text-white caption-3 font-mono">Step 01</span>
+              <h3 id="insp-title" class="title-2 text-navyDeep">Collects usage data</h3>
+            </div>
+            <span id="insp-service" class="px-3 py-1 rounded-lg bg-card border border-line caption-4 font-mono text-cobalt">
+              Amazon S3 CUR Parquet
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div class="lg:col-span-5 space-y-3">
+              <div class="rounded-lg bg-card border border-line p-3 space-y-1">
+                <div class="caption-5 font-mono text-inkMuted">Input</div>
+                <div id="insp-input" class="body-6 text-inkPrimary">Daily AWS Cost and Usage Report export</div>
+              </div>
+              <div class="rounded-lg bg-card border border-line p-3 space-y-1">
+                <div class="caption-5 font-mono text-inkMuted">Output</div>
+                <div id="insp-output" class="body-6 text-inkPrimary">Partitioned Parquet files tagged by user:Project</div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 rounded-lg bg-card border border-line p-4 space-y-2">
+              <div id="insp-code-label" class="caption-5 font-mono text-inkMuted">Sample S3 Parquet partition</div>
+              <pre id="insp-code" class="caption-4 font-mono text-navyDeep whitespace-pre-wrap break-all m-0"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         6. LIVE WORKED EXAMPLE: lab_ml BREACH & SHA 256 DEDUPLICATION SIMULATOR
+    ======================================================================== -->
+    <section id="simulator" class="py-20 px-4 sm:px-6 reveal-section">
+      <div class="max-w-6xl mx-auto space-y-8">
+        <div class="max-w-[680px] space-y-3">
+          <div class="caption-3 text-cobalt uppercase tracking-wider">Interactive workbench</div>
+          <h2 class="heading-3 text-inkPrimary">
+            Test the lab_ml breach and SHA 256 deduplication flow
+          </h2>
+          <p class="body-3 text-inkSecondary">
+            Replay the exact worked example or adjust spend, budget, and day of month to compute a real SHA 256 fingerprint and test DynamoDB conditional writes.
+          </p>
+        </div>
+
+        <!-- 3 One Click Demo Scenario Buttons -->
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="sim-btn-day18" type="button" class="btn-primary button-sm">Day 18 first breach</button>
+          <button id="sim-btn-day19" type="button" class="btn-secondary button-sm">Day 19 repeat check</button>
+          <button id="sim-btn-day20" type="button" class="btn-secondary button-sm">Day 20 RDS spike</button>
+        </div>
+
+        <!-- Two-Column Light Workbench (Zero Black Boxes) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Left Column: Controls + 30 Day Spend & Forecast Trajectory SVG Chart -->
+          <div class="lg:col-span-6 space-y-6">
+            <div class="bg-card border border-line rounded-2xl p-6 space-y-5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div class="flex items-center justify-between caption-1 text-inkPrimary mb-1">
+                    <label for="sim-day">Day of month</label>
+                    <span id="out-day" class="font-mono text-navyBright">Day 18</span>
+                  </div>
+                  <input id="sim-day" type="range" min="1" max="30" value="18" class="w-full" />
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between caption-1 text-inkPrimary mb-1">
+                    <label for="sim-budget">Monthly budget</label>
+                    <span id="out-budget" class="font-mono text-navyBright">$500</span>
+                  </div>
+                  <input id="sim-budget" type="range" min="200" max="1500" step="50" value="500" class="w-full" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <div class="flex items-center justify-between caption-1 text-inkPrimary mb-1">
+                    <label for="sim-ec2">EC2 spend</label>
+                    <span id="out-ec2" class="font-mono text-navyDeep">$236</span>
+                  </div>
+                  <input id="sim-ec2" type="range" min="0" max="600" value="236" class="w-full" />
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between caption-1 text-inkPrimary mb-1">
+                    <label for="sim-rds">RDS spend</label>
+                    <span id="out-rds" class="font-mono text-navyDeep">$98</span>
+                  </div>
+                  <input id="sim-rds" type="range" min="0" max="600" value="98" class="w-full" />
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between caption-1 text-inkPrimary mb-1">
+                    <label for="sim-s3">S3 spend</label>
+                    <span id="out-s3" class="font-mono text-navyDeep">$41</span>
+                  </div>
+                  <input id="sim-s3" type="range" min="0" max="400" value="41" class="w-full" />
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <button id="sim-run-btn" type="button" class="btn-primary button-md inline-flex items-center gap-2">
+                  <i class="ph ph-play-circle text-lg" aria-hidden="true"></i>
+                  <span>Run check</span>
+                </button>
+                <button id="sim-reset-btn" type="button" class="btn-secondary button-md inline-flex items-center gap-2">
+                  <i class="ph ph-arrow-counter-clockwise text-lg" aria-hidden="true"></i>
+                  <span>Reset log</span>
+                </button>
+                <span class="caption-4 font-mono text-inkMuted ml-auto">Other services fixed at $37</span>
+              </div>
+            </div>
+
+            <!-- 30 Day Spend & Forecast Trajectory SVG Chart (White Canvas + Soft Blue Grid) -->
+            <div class="bg-card border border-line rounded-2xl p-6 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="title-3 text-inkPrimary">30 day spend and forecast trajectory</h3>
+                  <p class="caption-4 text-inkMuted">Extrapolated month end total compared with monthly budget</p>
+                </div>
+                <div class="flex items-center gap-3 caption-5 font-mono text-inkSecondary">
+                  <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-cobalt inline-block"></span>Actual</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-navyDeep inline-block"></span>Forecast</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 bg-crimsonStatus inline-block"></span>Budget</span>
+                </div>
+              </div>
+
+              <div class="rounded-lg bg-ground border border-line p-3">
+                <svg id="sim-chart" viewBox="0 0 520 200" class="w-full h-auto block" role="img" aria-label="30 day spend and forecast trajectory chart">
+                  <!-- Soft Blue Gridlines -->
+                  <line x1="46" y1="24" x2="500" y2="24" stroke="#DCE8F8" stroke-width="1" />
+                  <line x1="46" y1="70" x2="500" y2="70" stroke="#DCE8F8" stroke-width="1" />
+                  <line x1="46" y1="116" x2="500" y2="116" stroke="#DCE8F8" stroke-width="1" />
+                  <line x1="46" y1="162" x2="500" y2="162" stroke="#DCE8F8" stroke-width="1" />
+
+                  <!-- Y Axis Labels -->
+                  <text id="chart-y-top" x="40" y="28" text-anchor="end" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">$1000</text>
+                  <text id="chart-y-mid" x="40" y="96" text-anchor="end" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">$500</text>
+                  <text x="40" y="166" text-anchor="end" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">$0</text>
+
+                  <!-- X Axis Labels -->
+                  <text x="46" y="186" text-anchor="start" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">Day 1</text>
+                  <text x="197" y="186" text-anchor="middle" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">Day 10</text>
+                  <text x="348" y="186" text-anchor="middle" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">Day 20</text>
+                  <text x="500" y="186" text-anchor="end" fill="#5B708E" font-family="Geist Mono, monospace" font-size="10">Day 30</text>
+
+                  <!-- Horizontal Budget Threshold Line -->
+                  <line id="chart-budget-line" x1="46" y1="93" x2="500" y2="93" stroke="#B91C1C" stroke-width="1.25" stroke-dasharray="5 4" />
+                  <text id="chart-budget-label" x="496" y="87" text-anchor="end" fill="#B91C1C" font-family="Geist Mono, monospace" font-size="10">Budget $500</text>
+
+                  <!-- Actual Spend Curve -->
+                  <path id="chart-actual-path" d="" fill="none" stroke="#1D4ED8" stroke-width="2.5" stroke-linecap="round" />
+
+                  <!-- Extrapolated Forecast Line -->
+                  <path id="chart-forecast-path" d="" fill="none" stroke="#051336" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" />
+
+                  <!-- Markers -->
+                  <circle id="chart-current-dot" cx="310" cy="105" r="4.5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5" />
+                  <circle id="chart-forecast-dot" cx="500" cy="65" r="4.5" fill="#051336" stroke="#FFFFFF" stroke-width="1.5" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Live Tier & SHA 256 Fingerprint + SES Preview + DynamoDB Ledger -->
+          <div class="lg:col-span-6 space-y-6">
+            <!-- Live Tier & SHA 256 Fingerprint Panel -->
+            <div class="bg-card border border-line rounded-2xl p-6 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="title-3 text-inkPrimary">Live tier and SHA 256 fingerprint</h3>
+                <span id="sim-tier-badge" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 caption-3 font-mono text-crimsonStatus">
+                  CRIT
+                </span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-3 font-mono">
+                <div class="rounded-lg bg-inset border border-line p-3">
+                  <div class="caption-5 text-inkMuted">Budget used</div>
+                  <div id="sim-used-pct" class="title-2 text-navyDeep mt-0.5">82%</div>
+                </div>
+                <div class="rounded-lg bg-inset border border-line p-3">
+                  <div class="caption-5 text-inkMuted">Forecast</div>
+                  <div id="sim-fc-usd" class="title-2 text-crimsonStatus mt-0.5">$687</div>
+                </div>
+                <div class="rounded-lg bg-inset border border-line p-3">
+                  <div class="caption-5 text-inkMuted">Top driver</div>
+                  <div id="sim-top-driver" class="title-2 text-navyBright mt-0.5">EC2</div>
+                </div>
+              </div>
+
+              <div class="rounded-lg bg-inset border border-line p-3 space-y-1 font-mono">
+                <div class="caption-5 text-inkMuted">Fingerprint input string</div>
+                <div id="sim-fp-input" class="caption-4 text-navyDeep">lab_ml|2026-12|CRIT|EC2</div>
+                <div class="caption-5 text-inkMuted pt-1">SHA 256 hex digest</div>
+                <div id="sim-fp-hash" class="caption-5 text-cobalt break-all">Computing SHA 256...</div>
+              </div>
+            </div>
+
+            <!-- Skeleton Loading State (320ms on Run check) -->
+            <div id="sim-skeleton" class="hidden bg-card border border-line rounded-2xl p-6 space-y-3" aria-hidden="true">
+              <div class="h-5 w-2/5 rounded bg-inset skeleton-block"></div>
+              <div class="h-16 w-full rounded-lg bg-inset skeleton-block"></div>
+              <div class="h-10 w-full rounded-lg bg-inset skeleton-block"></div>
+            </div>
+
+            <!-- SES Owner Email Preview -->
+            <article id="sim-email-card" class="bg-card border border-line rounded-2xl p-6 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
+                <div class="inline-flex items-center gap-2 title-4 text-inkPrimary">
+                  <i class="ph ph-envelope-simple text-lg text-cobalt" aria-hidden="true"></i>
+                  <span>SES owner email preview</span>
+                </div>
+                <span id="sim-email-status" class="px-2.5 py-0.5 rounded-lg bg-inset border border-line caption-4 font-mono text-inkSecondary">
+                  Ready to evaluate
+                </span>
+              </div>
+
+              <div class="space-y-1 font-mono caption-4">
+                <div><span class="text-inkMuted">To:</span> <span class="text-navyDeep">priya.nair@lab.edu</span></div>
+                <div><span class="text-inkMuted">Subject:</span> <span id="sim-email-subject" class="text-navyDeep">[CRIT] lab_ml forecast at 137% of $500 budget</span></div>
+              </div>
+
+              <div class="rounded-lg bg-inset border border-line p-3 space-y-1 body-6 text-inkSecondary">
+                <p id="sim-email-body">
+                  Day 18 spend reached $412 (82% of $500). Extrapolated month end total is $687 (137%), triggering a CRIT alert.
+                </p>
+                <div id="sim-email-drivers" class="font-mono caption-4 text-navyDeep pt-1">
+                  Ranked drivers: 1. EC2 $236, 2. RDS $98, 3. S3 $41
+                </div>
+              </div>
+            </article>
+
+            <!-- DynamoDB Conditional Write Ledger -->
+            <div class="bg-card border border-line rounded-2xl p-6 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="title-3 text-inkPrimary">DynamoDB conditional write ledger</h3>
+                <span id="sim-ledger-count" class="px-2.5 py-1 rounded-lg bg-inset border border-line caption-4 font-mono text-inkSecondary">
+                  0 runs logged
+                </span>
+              </div>
+
+              <!-- Composed Empty State -->
+              <div id="sim-ledger-empty" class="rounded-lg bg-inset border border-line p-5 text-center space-y-1">
+                <i class="ph ph-database text-2xl text-inkMuted" aria-hidden="true"></i>
+                <div class="title-4 text-inkPrimary">No checks recorded yet</div>
+                <p class="caption-2 text-inkSecondary">
+                  Click Day 18 first breach to store the initial SHA 256 key, then click Day 19 repeat check to verify duplicate suppression.
+                </p>
+              </div>
+
+              <!-- Ledger Table -->
+              <div id="sim-ledger-wrap" class="hidden overflow-x-auto">
+                <table class="w-full text-left border-collapse font-mono caption-4">
+                  <thead>
+                    <tr class="text-inkMuted border-b border-line">
+                      <th class="py-2 pr-3">Time</th>
+                      <th class="py-2 pr-3">Fingerprint</th>
+                      <th class="py-2 text-right">Result</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sim-ledger-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         7. SUPPORTING ENGINEERING PILLARS & TRANSPARENT MONTHLY COST (BENTO)
+    ======================================================================== -->
+    <section id="reliability" class="py-20 px-4 sm:px-6 reveal-section">
+      <div class="max-w-6xl mx-auto space-y-12">
+        <div class="max-w-[680px] space-y-3">
+          <div class="caption-3 text-cobalt uppercase tracking-wider">Supporting features</div>
+          <h2 class="heading-3 text-inkPrimary">
+            Built for security, reliability, and low serverless cost
+          </h2>
+        </div>
+
+        <!-- Asymmetric 5-Card Light Bento Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-6 gap-6">
+          <!-- 1. Admin configuration portal -->
+          <article class="md:col-span-3 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 title-2 text-inkPrimary">
+                <i class="ph ph-user-gear text-xl text-cobalt" aria-hidden="true"></i>
+                <span>Admin configuration portal</span>
+              </div>
+              <p class="body-6 text-inkSecondary">
+                Team leads sign in through Cognito and update budgets via API Gateway and a config Lambda backed by DynamoDB.
+              </p>
+            </div>
+            <div class="rounded-lg bg-inset border border-line p-3 flex flex-wrap items-center gap-2 font-mono caption-4 text-navyDeep">
+              <span class="px-2 py-1 rounded bg-card border border-line">Cognito</span>
+              <i class="ph ph-arrow-right text-inkMuted" aria-hidden="true"></i>
+              <span class="px-2 py-1 rounded bg-card border border-line">API Gateway</span>
+              <i class="ph ph-arrow-right text-inkMuted" aria-hidden="true"></i>
+              <span class="px-2 py-1 rounded bg-card border border-line">Config Lambda</span>
+              <i class="ph ph-arrow-right text-inkMuted" aria-hidden="true"></i>
+              <span class="px-2 py-1 rounded bg-card border border-line">DynamoDB</span>
+            </div>
+          </article>
+
+          <!-- 2. Least privilege security -->
+          <article class="md:col-span-3 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 title-2 text-inkPrimary">
+                <i class="ph ph-lock-key text-xl text-cobalt" aria-hidden="true"></i>
+                <span>Least privilege security</span>
+              </div>
+              <p class="body-6 text-inkSecondary">
+                Dedicated IAM role per function, KMS encryption at rest, and read only access to CUR billing data.
+              </p>
+            </div>
+            <div class="rounded-lg bg-inset border border-line p-3 flex flex-wrap items-center gap-2 font-mono caption-4 text-navyDeep">
+              <span class="px-2 py-1 rounded bg-card border border-line">IAM per function</span>
+              <span class="px-2 py-1 rounded bg-card border border-line">KMS encrypted</span>
+              <span class="px-2 py-1 rounded bg-card border border-line">Read only CUR</span>
+            </div>
+          </article>
+
+          <!-- 3. Built in reliability -->
+          <article class="md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 title-2 text-inkPrimary">
+                <i class="ph ph-bell-ringing text-xl text-cobalt" aria-hidden="true"></i>
+                <span>Built in reliability</span>
+              </div>
+              <p class="body-6 text-inkSecondary">
+                Failed daily checks route to an SQS dead letter queue while CloudWatch alarms notify operators.
+              </p>
+            </div>
+            <div class="rounded-lg bg-inset border border-line p-3 flex items-center justify-between font-mono caption-4">
+              <span class="text-navyDeep">SQS DLQ</span>
+              <span class="px-2 py-0.5 rounded bg-card border border-line text-emeraldStatus">CloudWatch OK</span>
+            </div>
+          </article>
+
+          <!-- 4. Parallel project scale -->
+          <article class="md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 title-2 text-inkPrimary">
+                <i class="ph ph-arrows-split text-xl text-cobalt" aria-hidden="true"></i>
+                <span>Parallel project scale</span>
+              </div>
+              <p class="body-6 text-inkSecondary">
+                Checks fan out in parallel per project so 50 or more teams finish in seconds.
+              </p>
+            </div>
+            <div class="rounded-lg bg-inset border border-line p-3 space-y-1.5">
+              <div class="h-1.5 w-full rounded bg-card overflow-hidden"><div class="h-full bg-cobalt bar-fill" style="transform: scaleX(0.92);"></div></div>
+              <div class="h-1.5 w-full rounded bg-card overflow-hidden"><div class="h-full bg-navyBright bar-fill" style="transform: scaleX(0.80);"></div></div>
+              <div class="h-1.5 w-full rounded bg-card overflow-hidden"><div class="h-full bg-navyMid bar-fill" style="transform: scaleX(0.86);"></div></div>
+            </div>
+          </article>
+
+          <!-- 5. Untagged spend visibility -->
+          <article class="md:col-span-2 bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 title-2 text-inkPrimary">
+                <i class="ph ph-tray text-xl text-cobalt" aria-hidden="true"></i>
+                <span>Untagged spend visibility</span>
+              </div>
+              <p class="body-6 text-inkSecondary">
+                Any untagged AWS resource routes into an unassigned bucket for weekly FinOps review.
+              </p>
+            </div>
+            <div class="rounded-lg bg-inset border border-line p-3 flex items-center justify-between font-mono caption-4">
+              <span class="text-inkSecondary">No tag</span>
+              <span class="px-2 py-0.5 rounded bg-card border border-line text-amberStatus">unassigned</span>
+            </div>
+          </article>
+        </div>
+
+        <!-- Refined Light-Blue-Accented Transparent Serverless Cost Card (NO Black Box) -->
+        <div class="bg-card border border-lineStrong rounded-3xl p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div class="lg:col-span-5 space-y-3">
+            <span class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-navyMid">
+              <span>Transparent serverless cost</span>
+            </span>
+            <div class="heading-2 font-mono text-navyDeep">$1 to $3 per month</div>
+            <p class="body-6 text-inkSecondary">
+              For daily checks across roughly 50 projects. Estimated monthly run cost. Confirm exact numbers for your region and usage in the AWS Pricing Calculator.
+            </p>
+          </div>
+
+          <div class="lg:col-span-7 bg-inset border border-line rounded-2xl p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono caption-4">
+            <div class="rounded-lg bg-card border border-line p-3 flex items-center justify-between">
+              <span class="text-inkSecondary">S3 Parquet storage</span>
+              <span class="text-navyDeep">~$0.40 / mo</span>
+            </div>
+            <div class="rounded-lg bg-card border border-line p-3 flex items-center justify-between">
+              <span class="text-inkSecondary">Athena queries</span>
+              <span class="text-navyDeep">~$0.85 / mo</span>
+            </div>
+            <div class="rounded-lg bg-card border border-line p-3 flex items-center justify-between">
+              <span class="text-inkSecondary">Lambda daily runs</span>
+              <span class="text-navyDeep">~$0.20 / mo</span>
+            </div>
+            <div class="rounded-lg bg-card border border-line p-3 flex items-center justify-between">
+              <span class="text-inkSecondary">DynamoDB writes</span>
+              <span class="text-navyDeep">~$0.15 / mo</span>
+            </div>
+            <div class="sm:col-span-2 rounded-lg bg-card border border-line p-3 flex items-center justify-between">
+              <span class="text-inkSecondary">SNS and SES notifications</span>
+              <span class="text-navyDeep">~$0.10 / mo</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         8. FAQ SECTION (8 INTERACTIVE ITEMS)
+    ======================================================================== -->
+    <section id="faq" class="py-20 px-4 sm:px-6 reveal-section">
+      <div class="max-w-4xl mx-auto space-y-8">
+        <div class="max-w-[680px] space-y-3">
+          <div class="caption-3 text-cobalt uppercase tracking-wider">Frequently asked questions</div>
+          <h2 class="heading-3 text-inkPrimary">
+            Common questions from cloud leads and reviewers
+          </h2>
+        </div>
+
+        <div class="space-y-3">
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>Why not just use AWS Budgets?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              AWS Budgets alerts per budget threshold, but does not route alerts to individual project owners with ranked cost drivers or SHA 256 deduplication. Cost Watch adds per project attribution, service rankings, and repeat suppression on top of your daily Cost and Usage Report.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>How does alert deduplication avoid inbox fatigue?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              Each breach generates a SHA 256 fingerprint from project, period, tier, and number one driver, then writes it to DynamoDB using a conditional write. If the key already exists, no repeat alert is sent. A new alert fires only for a higher tier or a new top driver.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>What happens if a resource has no user:Project tag?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              Untagged spend automatically lands in an unassigned bucket so FinOps leads can review it weekly and enforce tagging policies without losing visibility.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>How accurate is the month end forecast early in the month?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              The forecast extrapolates month end spend using current spend divided by elapsed days multiplied by 30. It becomes steadier after the first week and immediately catches sudden compute or database spikes before they compound.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>Who can change project budgets and thresholds?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              Authorized team leads sign in through Amazon Cognito and update monthly budgets, thresholds, and owner emails via API Gateway and a configuration Lambda function backed by DynamoDB.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>How is billing data secured?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              CUR Parquet files stay inside a private S3 bucket encrypted with AWS KMS. Every Lambda function uses a dedicated least privilege IAM role with strictly read only access to billing data.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>What happens if a daily Lambda check fails?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              Failed invocations are captured by an Amazon SQS dead letter queue and trigger CloudWatch alarms so operators can inspect and replay the event.
+            </p>
+          </details>
+
+          <details class="bg-card border border-line rounded-2xl p-5">
+            <summary class="flex items-center justify-between gap-4 cursor-pointer title-3 text-inkPrimary list-none focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+              <span>How much does Cost Watch cost to run in our AWS account?</span>
+              <i class="ph ph-plus text-lg text-navyMid faq-plus shrink-0" aria-hidden="true"></i>
+            </summary>
+            <p class="body-6 text-inkSecondary mt-3">
+              About $1 to $3 per month for daily checks across roughly 50 projects using serverless AWS services. Always confirm exact estimates for your region in the AWS Pricing Calculator.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         9. FINAL CTA & SETUP CHECKLIST FORM
+    ======================================================================== -->
+    <section id="checklist" class="py-20 px-4 sm:px-6 reveal-section">
+      <div class="max-w-4xl mx-auto bg-card border border-lineStrong rounded-3xl p-4 sm:p-6">
+        <div class="rounded-2xl bg-inset border border-line p-6 sm:p-10 space-y-6">
+          <div class="max-w-[680px] space-y-3">
+            <span class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-card border border-line caption-3 text-navyMid">
+              <i class="ph ph-list-checks text-base text-cobalt" aria-hidden="true"></i>
+              <span>Deployment checklist</span>
+            </span>
+            <h2 class="heading-3 text-inkPrimary">
+              Get the Cloud Resource Cost Watch deployment checklist
+            </h2>
+            <p class="body-3 text-inkSecondary">
+              Receive the step by step AWS setup guide, Terraform module outline, Athena SQL queries, and least privilege IAM policy templates.
+            </p>
+          </div>
+
+          <form id="checklist-form" novalidate class="space-y-4 max-w-2xl">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div class="sm:col-span-6">
+                <label for="form-email" class="block caption-3 text-inkPrimary mb-1">Work email</label>
+                <input
+                  id="form-email"
+                  name="email"
+                  type="email"
+                  required
+                  autocomplete="email"
+                  placeholder="priya.nair@lab.edu"
+                  class="w-full rounded-lg bg-card border border-lineStrong px-3 py-2 body-6 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
+                />
+              </div>
+
+              <div class="sm:col-span-6">
+                <label for="form-projects" class="block caption-3 text-inkPrimary mb-1">Approximate AWS project count</label>
+                <select
+                  id="form-projects"
+                  name="projects"
+                  required
+                  class="w-full rounded-lg bg-card border border-lineStrong px-3 py-2 body-6 text-inkPrimary focus-visible:outline-2 focus-visible:outline-cobalt"
+                >
+                  <option value="">Select project range</option>
+                  <option value="1 to 15">1 to 15 projects</option>
+                  <option value="16 to 50">16 to 50 projects</option>
+                  <option value="51 to 150">51 to 150 projects</option>
+                  <option value="150 plus">More than 150 projects</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-4">
+              <button type="submit" class="btn-primary button-md inline-flex items-center gap-2">
+                <span>Get setup checklist</span>
+                <i class="ph ph-arrow-right text-lg" aria-hidden="true"></i>
+              </button>
+              <span class="caption-4 text-inkMuted">Self hosted in your AWS account. Remove anytime.</span>
+            </div>
+
+            <p id="form-feedback" role="status" aria-live="polite" class="caption-2 min-h-[20px] text-inkSecondary"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =========================================================================
+       FOOTER & ACCESSIBLE MODALS (PRIVACY, TERMS, BRANDED 404)
+  ========================================================================= -->
+  <footer class="py-12 px-4 sm:px-6 bg-card border-t border-line">
+    <div class="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div class="space-y-1">
+        <div class="title-4 text-inkPrimary">Cloud Resource Cost Watch</div>
+        <p class="caption-2 text-inkMuted">Daily AWS spend visibility and deduplicated owner alerts for shared accounts.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4 caption-1 text-inkSecondary">
+        <a href="#problem" class="hover:text-inkPrimary transition-colors duration-300">Problem</a>
+        <a href="#architecture" class="hover:text-inkPrimary transition-colors duration-300">Architecture</a>
+        <a href="#simulator" class="hover:text-inkPrimary transition-colors duration-300">Simulator</a>
+        <button type="button" data-modal="privacy" class="hover:text-inkPrimary transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+          Privacy policy
+        </button>
+        <button type="button" data-modal="terms" class="hover:text-inkPrimary transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+          Terms of use
+        </button>
+        <button type="button" data-modal="notfound" class="hover:text-inkPrimary transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt rounded">
+          View 404 page
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Accessible Modal Dialog -->
+  <div id="info-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 z-50 bg-navyDeep/40 backdrop-blur-sm p-4 flex items-center justify-center">
+    <div class="bg-card border border-lineStrong rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-lg">
+      <div class="flex items-center justify-between gap-4">
+        <h2 id="modal-title" class="heading-5 text-inkPrimary">Notice</h2>
+        <button id="modal-close-btn" type="button" aria-label="Close dialog" class="w-8 h-8 rounded-lg bg-inset border border-line inline-flex items-center justify-center text-inkPrimary hover:bg-insetStrong transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt">
+          <i class="ph ph-x text-base" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div id="modal-body" class="body-6 text-inkSecondary space-y-3"></div>
+      <div class="pt-2">
+        <button id="modal-back-btn" type="button" class="btn-primary button-sm">
+          Return to Cost Watch
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       SCRIPTS
+  ========================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      /* -----------------------------------------------------------------------
+         1. DEEP DARK BLUE ORBITAL WAVE & COMET-TAIL PARTICLE VORTEX CANVAS
+      ------------------------------------------------------------------------ */
+      function initVortexCanvas() {
+        const canvas = document.getElementById('vortex-particle-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        let width = 0;
+        let height = 0;
+        let mouseX = 0;
+        let mouseY = 0;
+        let targetMouseX = 0;
+        let targetMouseY = 0;
+        let pulseBoost = 0;
+
+        const RING_COUNT = 44;
+        const PARTICLE_COUNT = 2000;
+        const PALETTE = ['#051336', '#0A2259', '#10327D', '#1D4ED8'];
+
+        // Pre-allocate 2,000 tapered comet-tail particles
+        const particles = new Array(PARTICLE_COUNT);
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const rNorm = 0.08 + Math.pow(Math.random(), 0.78) * 0.92;
+          particles[i] = {
+            rNorm,
+            angle: Math.random() * Math.PI * 2,
+            speed: (0.0022 + (1 - rNorm) * 0.0045) * (0.75 + Math.random() * 0.5),
+            tailLen: 0.045 + Math.random() * 0.075,
+            size: 0.7 + Math.random() * 1.1,
+            color: PALETTE[i % PALETTE.length],
+            alpha: 0.14 + Math.random() * 0.34,
+          };
+        }
+
+        function resize() {
+          const rect = canvas.parentElement.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          width = rect.width;
+          height = rect.height;
+          canvas.width = Math.floor(width * dpr);
+          canvas.height = Math.floor(height * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        resize();
+        window.addEventListener('resize', resize);
+
+        window.addEventListener(
+          'mousemove',
+          (e) => {
+            targetMouseX = (e.clientX / (window.innerWidth || 1) - 0.5) * 24;
+            targetMouseY = (e.clientY / (window.innerHeight || 1) - 0.5) * 14;
+          },
+          { passive: true }
+        );
+
+        const pulseBtn = document.getElementById('pulse-wave-btn');
+        if (pulseBtn) {
+          pulseBtn.addEventListener('click', () => {
+            pulseBoost = 1.65;
+          });
+        }
+
+        let t = 0;
+
+        function computeWave(theta, rNorm, time, waveStrength) {
+          const h1 = Math.sin(theta * 5 - time * 1.15 + rNorm * 9.0) * 14.0;
+          const h2 = Math.cos(theta * 3 + time * 0.75 - rNorm * 6.0) * 8.0;
+          const h3 = Math.sin(theta * 8 - time * 1.6 + rNorm * 12.0) * 4.5;
+          return (h1 + h2 + h3) * waveStrength * rNorm;
+        }
+
+        function render() {
+          ctx.clearRect(0, 0, width, height);
+
+          mouseX += (targetMouseX - mouseX) * 0.05;
+          mouseY += (targetMouseY - mouseY) * 0.05;
+          if (pulseBoost > 0.01) pulseBoost *= 0.965;
+          else pulseBoost = 0;
+
+          // Cycle smoothly between Laminar (~4s) and Wave Ripple (~6s) over 10s period
+          const cycle = (t % 10.0) / 10.0;
+          let waveStrength = 0.08;
+          if (cycle > 0.38) {
+            const local = (cycle - 0.38) / 0.62;
+            waveStrength = 0.08 + 0.92 * Math.sin(local * Math.PI);
+          }
+          waveStrength = Math.min(1.8, waveStrength + pulseBoost);
+          if (prefersReducedMotion) waveStrength = 0.25;
+
+          const cx = width * 0.5 + mouseX;
+          const cy = height * 0.36 + mouseY;
+          const maxRx = Math.max(width * 0.68, 520);
+          const tilt = 0.25;
+
+          // 44 Concentric Deep Dark Blue Ribbons
+          for (let i = 1; i <= RING_COUNT; i++) {
+            const rNorm = 0.06 + (i / RING_COUNT) * 0.94;
+            const rx = maxRx * Math.pow(rNorm, 1.08);
+            const ry = rx * tilt;
+
+            ctx.beginPath();
+            const segs = 120;
+            for (let s = 0; s <= segs; s++) {
+              const theta = (s / segs) * Math.PI * 2;
+              const w = computeWave(theta, rNorm, t, waveStrength);
+              const x = cx + Math.cos(theta) * (rx + w * 0.9);
+              const y = cy + Math.sin(theta) * ry + w;
+              if (s === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+
+            const isBand = i % 4 === 0;
+            const alpha = isBand ? 0.075 : 0.14;
+            ctx.strokeStyle = i % 3 === 0 ? `rgba(5, 19, 54, ${alpha})` : i % 2 === 0 ? `rgba(10, 34, 89, ${alpha})` : `rgba(29, 78, 216, ${alpha * 0.85})`;
+            ctx.lineWidth = isBand ? 4.2 : 0.95;
+            ctx.stroke();
+          }
+
+          // 2,000 Tapered Comet-Tail Particles
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const p = particles[i];
+            if (!prefersReducedMotion) p.angle += p.speed;
+
+            const rx = maxRx * Math.pow(p.rNorm, 1.08);
+            const ry = rx * tilt;
+
+            const wHead = computeWave(p.angle, p.rNorm, t, waveStrength);
+            const hx = cx + Math.cos(p.angle) * (rx + wHead * 0.9);
+            const hy = cy + Math.sin(p.angle) * ry + wHead;
+
+            const tailAngle = p.angle - p.tailLen;
+            const wTail = computeWave(tailAngle, p.rNorm, t, waveStrength);
+            const tx = cx + Math.cos(tailAngle) * (rx + wTail * 0.9);
+            const ty = cy + Math.sin(tailAngle) * ry + wTail;
+
+            // Front-to-back perspective depth scaling
+            const depth = 0.55 + 0.45 * ((Math.sin(p.angle) + 1) * 0.5);
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(hx, hy);
+            ctx.strokeStyle = p.color;
+            ctx.globalAlpha = p.alpha * depth;
+            ctx.lineWidth = p.size * depth;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+
+          if (!prefersReducedMotion) {
+            t += 0.016;
+            requestAnimationFrame(render);
+          }
+        }
+
+        render();
+      }
+
+      /* -----------------------------------------------------------------------
+         2. FLOATING NAVBAR, MOBILE DRAWER & ACTIVE SECTION INDICATOR
+      ------------------------------------------------------------------------ */
+      function initNavigation() {
+        const btn = document.getElementById('mobile-menu-btn');
+        const drawer = document.getElementById('mobile-drawer');
+        let open = false;
+
+        function setOpen(state) {
+          open = state;
+          btn.setAttribute('aria-expanded', String(open));
+          btn.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+          btn.classList.toggle('menu-open', open);
+          drawer.classList.toggle('is-open', open);
+          document.body.style.overflow = open ? 'hidden' : '';
+        }
+
+        btn.addEventListener('click', () => setOpen(!open));
+        drawer.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
+
+        const navLinks = document.querySelectorAll('.nav-link');
+        const sections = ['problem', 'architecture', 'simulator', 'reliability', 'faq']
+          .map((id) => document.getElementById(id))
+          .filter(Boolean);
+
+        const obs = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                navLinks.forEach((link) => {
+                  const active = link.dataset.nav === entry.target.id;
+                  link.classList.toggle('bg-inset', active);
+                  link.classList.toggle('text-inkPrimary', active);
+                  link.classList.toggle('text-inkSecondary', !active);
+                });
+              }
+            });
+          },
+          { rootMargin: '-38% 0px -52% 0px' }
+        );
+        sections.forEach((s) => obs.observe(s));
+      }
+
+      /* -----------------------------------------------------------------------
+         3. SCROLL REVEALS (INTERSECTION OBSERVER, ONCE ONLY)
+      ------------------------------------------------------------------------ */
+      function initScrollReveals() {
+        const els = document.querySelectorAll('.reveal-section');
+        if (prefersReducedMotion) {
+          els.forEach((el) => el.classList.add('is-visible'));
+          return;
+        }
+        const obs = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-visible');
+                obs.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.1 }
+        );
+        els.forEach((el) => obs.observe(el));
+      }
+
+      /* -----------------------------------------------------------------------
+         4. PROBLEM VS SOLUTION INTERACTIVE DAY 18 / DAY 19 TOGGLE
+      ------------------------------------------------------------------------ */
+      function initProblemComparison() {
+        const container = document.getElementById('prob-rows');
+        const footnote = document.getElementById('prob-footnote');
+        const tab18 = document.getElementById('prob-tab-18');
+        const tab19 = document.getElementById('prob-tab-19');
+
+        const DATA = {
+          day18: {
+            note: 'Day 18: lab_ml escalated to CRIT on $687 forecast. One alert dispatched to Priya Nair.',
+            rows: [
+              { name: 'lab_ml', owner: 'priya.nair@lab.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT · Alert sent', badgeClass: 'bg-rose-50 border-rose-200 text-crimsonStatus', barColor: '#B91C1C' },
+              { name: 'robotics_club', owner: 'arjun.mehta@lab.edu', spend: '$268 / $400', pct: 0.67, badge: 'WATCH', badgeClass: 'bg-amber-50 border-amber-200 text-amberStatus', barColor: '#B45309' },
+              { name: 'nlp_team', owner: 'sara.lin@lab.edu', spend: '$194 / $600', pct: 0.323, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
+              { name: 'unassigned', owner: 'finops@lab.edu', spend: '$86', pct: 0.18, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
+            ],
+          },
+          day19: {
+            note: 'Day 19: lab_ml fingerprint unchanged (CRIT | EC2). DynamoDB conditional write suppressed repeat email.',
+            rows: [
+              { name: 'lab_ml', owner: 'priya.nair@lab.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0A2259' },
+              { name: 'robotics_club', owner: 'arjun.mehta@lab.edu', spend: '$279 / $400', pct: 0.697, badge: 'WATCH · Deduplicated', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#B45309' },
+              { name: 'nlp_team', owner: 'sara.lin@lab.edu', spend: '$206 / $600', pct: 0.343, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
+              { name: 'unassigned', owner: 'finops@lab.edu', spend: '$91', pct: 0.19, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
+            ],
+          },
+        };
+
+        function render(mode) {
+          const d = DATA[mode];
+          container.innerHTML = d.rows
+            .map(
+              (r) => `
+              <div class="rounded-lg bg-inset border border-line p-3 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 font-mono caption-4">
+                  <div class="flex items-center gap-2">
+                    <span class="text-navyDeep font-semibold">${r.name}</span>
+                    <span class="caption-5 text-inkMuted">${r.owner}</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-navyDeep">${r.spend}</span>
+                    <span class="px-2 py-0.5 rounded border caption-5 ${r.badgeClass}">${r.badge}</span>
+                  </div>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-card overflow-hidden">
+                  <div class="h-full bar-fill" style="background-color: ${r.barColor}; transform: scaleX(${r.pct});"></div>
+                </div>
+              </div>`
+            )
+            .join('');
+
+          footnote.querySelector('span').textContent = d.note;
+
+          const is18 = mode === 'day18';
+          tab18.setAttribute('aria-selected', String(is18));
+          tab19.setAttribute('aria-selected', String(!is18));
+          tab18.className = is18
+            ? 'prob-tab px-2.5 py-1 rounded caption-4 font-mono bg-navyMid text-white transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt'
+            : 'prob-tab px-2.5 py-1 rounded caption-4 font-mono text-inkSecondary hover:text-inkPrimary transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt';
+          tab19.className = !is18
+            ? 'prob-tab px-2.5 py-1 rounded caption-4 font-mono bg-navyMid text-white transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt'
+            : 'prob-tab px-2.5 py-1 rounded caption-4 font-mono text-inkSecondary hover:text-inkPrimary transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt';
+        }
+
+        tab18.addEventListener('click', () => render('day18'));
+        tab19.addEventListener('click', () => render('day19'));
+        render('day18');
+      }
+
+      /* -----------------------------------------------------------------------
+         5. MANDATORY WORD BY WORD SCROLL TAGLINE REVEAL (rAF THROTTLED)
+      ------------------------------------------------------------------------ */
+      function initTaglineReveal() {
+        const el = document.getElementById('tagline-text');
+        if (!el) return;
+
+        const lines = el.innerHTML.split(/<br\s*\/?>/i);
+        el.innerHTML = lines
+          .map((line) =>
+            line
+              .trim()
+              .split(/\s+/)
+              .map((w) => `<span class="reveal-word">${w}</span>`)
+              .join(' ')
+          )
+          .join('<br />');
+
+        const spans = Array.from(el.querySelectorAll('.reveal-word'));
+        if (prefersReducedMotion) {
+          spans.forEach((s) => s.classList.add('is-active'));
+          return;
+        }
+
+        let ticking = false;
+        function update() {
+          ticking = false;
+          const rect = el.getBoundingClientRect();
+          const vh = window.innerHeight || 800;
+          const start = vh * 0.86;
+          const end = vh * 0.34;
+          const progress = Math.min(1, Math.max(0, (start - rect.top) / (start - end)));
+          const activeCount = Math.floor(progress * (spans.length + 1));
+          spans.forEach((span, i) => span.classList.toggle('is-active', i < activeCount));
+        }
+
+        window.addEventListener(
+          'scroll',
+          () => {
+            if (!ticking) {
+              ticking = true;
+              requestAnimationFrame(update);
+            }
+          },
+          { passive: true }
+        );
+        update();
+      }
+
+      /* -----------------------------------------------------------------------
+         6. ARCHITECTURE: 9 STEP SERVERLESS PIPELINE & LIVE STEP INSPECTOR
+      ------------------------------------------------------------------------ */
+      const STEPS = [
+        {
+          num: '01', phase: '1', icon: 'ph-cloud-arrow-down', title: 'Collects usage data',
+          service: 'Amazon S3 CUR Parquet',
+          desc: 'The Cost and Usage Report lands daily in a private S3 bucket as Parquet files tagged with user:Project.',
+          input: 'AWS Cost and Usage Report daily export',
+          output: 'KMS encrypted Parquet files partitioned by month and day',
+          label: 'Sample S3 Parquet partition',
+          code: 's3://cost-watch-cur/year=2026/month=12/day=18/cur.parquet\nCost allocation tag: user:Project = lab_ml',
+        },
+        {
+          num: '02', phase: '1', icon: 'ph-clock', title: 'Runs on a schedule',
+          service: 'EventBridge Scheduler',
+          desc: 'EventBridge Scheduler triggers the daily check Lambda function once every morning.',
+          input: 'Cron schedule expression (08:00 UTC)',
+          output: 'Lambda invocation event for all active projects',
+          label: 'EventBridge Scheduler payload',
+          code: '{\n  "schedule": "cron(0 8 * * ? *)",\n  "target": "arn:aws:lambda:us-east-1:acct:cost-watch-daily"\n}',
+        },
+        {
+          num: '03', phase: '1', icon: 'ph-magnifying-glass', title: 'Measures spend',
+          service: 'Lambda and Amazon Athena',
+          desc: 'Lambda queries Parquet data through Athena and totals spend per project and per AWS service.',
+          input: 'Partitioned CUR Parquet table',
+          output: 'Aggregated USD spend grouped by project and product code',
+          label: 'Athena SQL query',
+          code: 'SELECT resource_tags_user_project AS project,\n       line_item_product_code AS service,\n       ROUND(SUM(line_item_unblended_cost), 2) AS usd\nFROM cur_parquet GROUP BY 1, 2;',
+        },
+        {
+          num: '04', phase: '2', icon: 'ph-sliders-horizontal', title: 'Applies budget rules',
+          service: 'Amazon DynamoDB',
+          desc: 'Budgets, project owners, and alert thresholds live in DynamoDB and are configurable by team leads.',
+          input: 'Project identifier (lab_ml)',
+          output: 'Monthly budget ($500), owner email, and tier thresholds',
+          label: 'DynamoDB budget rule item',
+          code: '{\n  "project": "lab_ml",\n  "monthlyBudgetUsd": 500,\n  "ownerEmail": "priya.nair@lab.edu",\n  "thresholds": [50, 80, 100]\n}',
+        },
+        {
+          num: '05', phase: '2', icon: 'ph-gauge', title: 'Finds the tier',
+          service: 'Tier Evaluator Lambda',
+          desc: 'The percentage of monthly budget used maps directly to 50% watch, 80% warn, and 100% critical.',
+          input: 'Actual spend ($412) and budget ($500)',
+          output: 'Utilization 82.4% mapped to WARN tier',
+          label: 'Tier evaluation output',
+          code: 'utilization = 412 / 500 = 82.4%\n50% -> WATCH | 80% -> WARN | 100% -> CRIT\nbaseTier = "WARN"',
+        },
+        {
+          num: '06', phase: '2', icon: 'ph-trend-up', title: 'Forecasts month end',
+          service: 'Extrapolation Engine',
+          desc: 'Extrapolates month end spend from elapsed days. Any forecast of 100% or more escalates to critical.',
+          input: 'Spend $412 on Day 18 of 30',
+          output: 'Forecast $687 (137%) escalated to CRIT',
+          label: 'Forecast escalation formula',
+          code: 'forecastUsd = (412 / 18) * 30 = $687\nforecastPct = 687 / 500 = 137%\nforecastPct >= 100% -> escalatedTier = "CRIT"',
+        },
+        {
+          num: '07', phase: '2', icon: 'ph-list-numbers', title: 'Explains the spend',
+          service: 'Cost Driver Ranker',
+          desc: 'Ranks the top AWS services driving spend so the owner sees the root cause immediately.',
+          input: 'Per service totals for lab_ml',
+          output: 'Ranked top three services: EC2, RDS, and S3',
+          label: 'Ranked cost drivers payload',
+          code: '1. Amazon EC2  $236 (57%)\n2. Amazon RDS  $98  (24%)\n3. Amazon S3   $41  (10%)',
+        },
+        {
+          num: '08', phase: '3', icon: 'ph-fingerprint', title: 'Alerts once',
+          service: 'DynamoDB Conditional Write',
+          desc: 'Saves a SHA 256 breach fingerprint with a conditional write so identical daily checks send zero repeat alerts.',
+          input: 'SHA256(lab_ml | 2026-12 | CRIT | EC2)',
+          output: 'Write succeeds once; subsequent identical runs are suppressed',
+          label: 'DynamoDB PutItem ConditionExpression',
+          code: 'ConditionExpression: "attribute_not_exists(fingerprint)"\nkey = SHA256("lab_ml|2026-12|CRIT|EC2")',
+        },
+        {
+          num: '09', phase: '3', icon: 'ph-paper-plane-tilt', title: 'Notifies owner',
+          service: 'Amazon SNS, SES, and S3',
+          desc: 'Sends one clear email (and optional SMS) to the project owner and archives the breach summary to S3.',
+          input: 'Owner email, forecast metrics, and ranked drivers',
+          output: 'Delivered SES email and archived JSON breach summary in S3',
+          label: 'SES dispatch and S3 archive',
+          code: '{\n  "to": "priya.nair@lab.edu",\n  "tier": "CRIT",\n  "topDriver": "EC2 ($236)",\n  "archive": "s3://cost-watch-reports/2026-12/lab_ml.json"\n}',
+        },
+      ];
+
+      function initArchitecture() {
+        const grid = document.getElementById('pipeline-grid');
+        const phaseBtns = document.querySelectorAll('.phase-btn');
+        const runBtn = document.getElementById('pipe-run-btn');
+        let activeIdx = 0;
+        let activePhase = 'all';
+        let isRunning = false;
+
+        function renderGrid() {
+          const visible = activePhase === 'all' ? STEPS : STEPS.filter((s) => s.phase === activePhase);
+          grid.innerHTML = visible
+            .map((s) => {
+              const idx = STEPS.indexOf(s);
+              const isSelected = idx === activeIdx;
+              return `
+                <button
+                  type="button"
+                  data-step-idx="${idx}"
+                  class="pipe-card text-left rounded-2xl p-5 border transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt active:scale-[0.98] ${
+                    isSelected ? 'bg-inset border-navyMid' : 'bg-card border-line hover:bg-inset'
+                  }"
+                >
+                  <div class="flex items-center justify-between gap-2 mb-3">
+                    <span class="px-2 py-0.5 rounded bg-card border border-line caption-3 font-mono text-navyMid">${s.num}</span>
+                    <i class="ph ${s.icon} text-xl text-cobalt" aria-hidden="true"></i>
+                  </div>
+                  <div class="title-3 text-inkPrimary mb-1">${s.title}</div>
+                  <p class="body-6 text-inkSecondary">${s.desc}</p>
+                </button>`;
+            })
+            .join('');
+
+          grid.querySelectorAll('.pipe-card').forEach((card) => {
+            card.addEventListener('click', () => {
+              selectStep(Number(card.dataset.stepIdx));
+            });
+          });
+        }
+
+        function selectStep(idx) {
+          activeIdx = idx;
+          const s = STEPS[idx];
+          document.getElementById('insp-badge').textContent = `Step ${s.num}`;
+          document.getElementById('insp-title').textContent = s.title;
+          document.getElementById('insp-service').textContent = s.service;
+          document.getElementById('insp-input').textContent = s.input;
+          document.getElementById('insp-output').textContent = s.output;
+          document.getElementById('insp-code-label').textContent = s.label;
+          document.getElementById('insp-code').textContent = s.code;
+          renderGrid();
+        }
+
+        phaseBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activePhase = btn.dataset.phase;
+            phaseBtns.forEach((b) => {
+              const sel = b === btn;
+              b.setAttribute('aria-selected', String(sel));
+              b.className = sel
+                ? 'phase-btn px-3 py-2 rounded-lg border border-navyMid bg-navyMid text-white caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt'
+                : 'phase-btn px-3 py-2 rounded-lg border border-line bg-card text-inkSecondary hover:bg-inset caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt';
+            });
+            const firstMatch = activePhase === 'all' ? 0 : STEPS.findIndex((s) => s.phase === activePhase);
+            selectStep(firstMatch >= 0 ? firstMatch : 0);
+          });
+        });
+
+        runBtn.addEventListener('click', () => {
+          if (isRunning) return;
+          isRunning = true;
+          activePhase = 'all';
+          phaseBtns.forEach((b) => {
+            const sel = b.dataset.phase === 'all';
+            b.setAttribute('aria-selected', String(sel));
+            b.className = sel
+              ? 'phase-btn px-3 py-2 rounded-lg border border-navyMid bg-navyMid text-white caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt'
+              : 'phase-btn px-3 py-2 rounded-lg border border-line bg-card text-inkSecondary hover:bg-inset caption-3 transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-cobalt';
+          });
+          runBtn.disabled = true;
+          runBtn.querySelector('span').textContent = 'Running daily check...';
+          let step = 0;
+
+          function next() {
+            selectStep(step);
+            step += 1;
+            if (step < STEPS.length) {
+              setTimeout(next, 480);
+            } else {
+              isRunning = false;
+              runBtn.disabled = false;
+              runBtn.querySelector('span').textContent = 'Run daily check';
+            }
+          }
+          next();
+        });
+
+        selectStep(0);
+      }
+
+      /* -----------------------------------------------------------------------
+         7. LIVE lab_ml BREACH & SHA 256 DEDUPLICATION WORKBENCH
+      ------------------------------------------------------------------------ */
+      async function sha256Hex(message) {
+        try {
+          if (window.crypto && window.crypto.subtle) {
+            const data = new TextEncoder().encode(message);
+            const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+            return Array.from(new Uint8Array(hashBuffer))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+          }
+        } catch (err) {
+          // Fallback hash below
+        }
+        let h = 2166136261;
+        for (let i = 0; i < message.length; i++) {
+          h ^= message.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0).toString(16).padStart(8, '0').repeat(8);
+      }
+
+      function initSimulator() {
+        const storedKeys = new Set();
+        const ledger = [];
+        const OTHER_SPEND = 37;
+
+        const elDay = document.getElementById('sim-day');
+        const elBudget = document.getElementById('sim-budget');
+        const elEc2 = document.getElementById('sim-ec2');
+        const elRds = document.getElementById('sim-rds');
+        const elS3 = document.getElementById('sim-s3');
+
+        const outDay = document.getElementById('out-day');
+        const outBudget = document.getElementById('out-budget');
+        const outEc2 = document.getElementById('out-ec2');
+        const outRds = document.getElementById('out-rds');
+        const outS3 = document.getElementById('out-s3');
+
+        const elTierBadge = document.getElementById('sim-tier-badge');
+        const elUsedPct = document.getElementById('sim-used-pct');
+        const elFcUsd = document.getElementById('sim-fc-usd');
+        const elTopDriver = document.getElementById('sim-top-driver');
+        const elFpInput = document.getElementById('sim-fp-input');
+        const elFpHash = document.getElementById('sim-fp-hash');
+
+        const elSkeleton = document.getElementById('sim-skeleton');
+        const elEmailCard = document.getElementById('sim-email-card');
+        const elEmailStatus = document.getElementById('sim-email-status');
+        const elEmailSubject = document.getElementById('sim-email-subject');
+        const elEmailBody = document.getElementById('sim-email-body');
+        const elEmailDrivers = document.getElementById('sim-email-drivers');
+
+        const elLedgerCount = document.getElementById('sim-ledger-count');
+        const elLedgerEmpty = document.getElementById('sim-ledger-empty');
+        const elLedgerWrap = document.getElementById('sim-ledger-wrap');
+        const elLedgerBody = document.getElementById('sim-ledger-body');
+
+        function computeState() {
+          const day = Number(elDay.value);
+          const budget = Number(elBudget.value);
+          const ec2 = Number(elEc2.value);
+          const rds = Number(elRds.value);
+          const s3 = Number(elS3.value);
+          const totalSpend = ec2 + rds + s3 + OTHER_SPEND;
+          const usedPct = Math.round((totalSpend / budget) * 100);
+          const forecast = Math.round((totalSpend / day) * 30);
+          const forecastPct = Math.round((forecast / budget) * 100);
+
+          const tier =
+            forecastPct >= 100 || usedPct >= 100
+              ? 'CRIT'
+              : usedPct >= 80
+              ? 'WARN'
+              : usedPct >= 50
+              ? 'WATCH'
+              : 'OK';
+
+          const ranked = [
+            { name: 'EC2', cost: ec2 },
+            { name: 'RDS', cost: rds },
+            { name: 'S3', cost: s3 },
+          ].sort((a, b) => b.cost - a.cost);
+
+          return { day, budget, ec2, rds, s3, totalSpend, usedPct, forecast, forecastPct, tier, ranked, topDriver: ranked[0].name };
+        }
+
+        function updateChart(st) {
+          const maxScale = Math.max(st.budget * 1.4, st.forecast * 1.15, st.totalSpend * 1.2, 600);
+          const mapX = (d) => 46 + ((d - 1) / 29) * 454;
+          const mapY = (usd) => Math.max(18, 162 - (usd / maxScale) * 138);
+
+          document.getElementById('chart-y-top').textContent = `$${Math.round(maxScale)}`;
+          document.getElementById('chart-y-mid').textContent = `$${Math.round(maxScale / 2)}`;
+
+          const yBudget = mapY(st.budget);
+          const bLine = document.getElementById('chart-budget-line');
+          const bLabel = document.getElementById('chart-budget-label');
+          bLine.setAttribute('y1', yBudget.toFixed(1));
+          bLine.setAttribute('y2', yBudget.toFixed(1));
+          bLabel.setAttribute('y', Math.max(14, yBudget - 6).toFixed(1));
+          bLabel.textContent = `Budget $${st.budget}`;
+
+          const xEnd = mapX(st.day);
+          const yEnd = mapY(st.totalSpend);
+          const xMid = mapX(Math.max(1.5, st.day * 0.5));
+          const yMid = mapY(st.totalSpend * 0.45);
+          document.getElementById('chart-actual-path').setAttribute('d', `M 46 158 Q ${xMid.toFixed(1)} ${yMid.toFixed(1)} ${xEnd.toFixed(1)} ${yEnd.toFixed(1)}`);
+
+          const yFc = mapY(st.forecast);
+          document.getElementById('chart-forecast-path').setAttribute('d', `M ${xEnd.toFixed(1)} ${yEnd.toFixed(1)} L 500 ${yFc.toFixed(1)}`);
+
+          document.getElementById('chart-current-dot').setAttribute('cx', xEnd.toFixed(1));
+          document.getElementById('chart-current-dot').setAttribute('cy', yEnd.toFixed(1));
+          document.getElementById('chart-forecast-dot').setAttribute('cx', '500');
+          document.getElementById('chart-forecast-dot').setAttribute('cy', yFc.toFixed(1));
+        }
+
+        async function updateUI() {
+          const st = computeState();
+          outDay.textContent = `Day ${st.day}`;
+          outBudget.textContent = `$${st.budget}`;
+          outEc2.textContent = `$${st.ec2}`;
+          outRds.textContent = `$${st.rds}`;
+          outS3.textContent = `$${st.s3}`;
+
+          elUsedPct.textContent = `${st.usedPct}%`;
+          elFcUsd.textContent = `$${st.forecast}`;
+          elTopDriver.textContent = st.topDriver;
+
+          elTierBadge.textContent = st.tier;
+          elTierBadge.className =
+            st.tier === 'CRIT'
+              ? 'px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 caption-3 font-mono text-crimsonStatus'
+              : st.tier === 'WARN' || st.tier === 'WATCH'
+              ? 'px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 caption-3 font-mono text-amberStatus'
+              : 'px-2.5 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-emeraldStatus';
+
+          const fpInput = `lab_ml|2026-12|${st.tier}|${st.topDriver}`;
+          elFpInput.textContent = fpInput;
+          const hash = await sha256Hex(fpInput);
+          elFpHash.textContent = hash;
+
+          elEmailSubject.textContent = `[${st.tier}] lab_ml forecast at ${st.forecastPct}% of $${st.budget} budget`;
+          elEmailBody.textContent = `Day ${st.day} spend reached $${st.totalSpend} (${st.usedPct}% of $${st.budget}). Extrapolated month end total is $${st.forecast} (${st.forecastPct}%), assigning tier ${st.tier}.`;
+          elEmailDrivers.textContent = `Ranked drivers: 1. ${st.ranked[0].name} $${st.ranked[0].cost}, 2. ${st.ranked[1].name} $${st.ranked[1].cost}, 3. ${st.ranked[2].name} $${st.ranked[2].cost}`;
+
+          updateChart(st);
+          return { ...st, hash };
+        }
+
+        function renderLedger() {
+          elLedgerCount.textContent = `${ledger.length} ${ledger.length === 1 ? 'run' : 'runs'} logged`;
+          if (ledger.length === 0) {
+            elLedgerEmpty.classList.remove('hidden');
+            elLedgerWrap.classList.add('hidden');
+            return;
+          }
+          elLedgerEmpty.classList.add('hidden');
+          elLedgerWrap.classList.remove('hidden');
+          elLedgerBody.innerHTML = ledger
+            .map(
+              (item) => `
+              <tr class="border-b border-line last:border-b-0">
+                <td class="py-2.5 pr-3 text-inkMuted">${item.time}</td>
+                <td class="py-2.5 pr-3 text-navyDeep">${item.hash.slice(0, 12)}... (${item.tier}/${item.topDriver})</td>
+                <td class="py-2.5 text-right">
+                  <span class="px-2 py-0.5 rounded border caption-5 ${
+                    item.sent
+                      ? 'bg-navyMid border-navyMid text-white'
+                      : 'bg-inset border-lineStrong text-inkSecondary'
+                  }">${item.sent ? 'Alert sent' : 'Duplicate suppressed'}</span>
+                </td>
+              </tr>`
+            )
+            .join('');
+        }
+
+        async function runCheck() {
+          const st = await updateUI();
+          elEmailCard.classList.add('hidden');
+          elSkeleton.classList.remove('hidden');
+
+          setTimeout(() => {
+            elSkeleton.classList.add('hidden');
+            elEmailCard.classList.remove('hidden');
+
+            const exists = storedKeys.has(st.hash);
+            if (!exists) {
+              storedKeys.add(st.hash);
+              elEmailStatus.textContent = 'Sent via SES';
+              elEmailStatus.className = 'px-2.5 py-0.5 rounded-lg bg-navyMid border border-navyMid caption-4 font-mono text-white';
+            } else {
+              elEmailStatus.textContent = 'Suppressed by DynamoDB conditional write';
+              elEmailStatus.className = 'px-2.5 py-0.5 rounded-lg bg-inset border border-lineStrong caption-4 font-mono text-inkSecondary';
+            }
+
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            ledger.unshift({ time: now, hash: st.hash, tier: st.tier, topDriver: st.topDriver, sent: !exists });
+            renderLedger();
+          }, 320);
+        }
+
+        [elDay, elBudget, elEc2, elRds, elS3].forEach((s) => s.addEventListener('input', updateUI));
+        document.getElementById('sim-run-btn').addEventListener('click', runCheck);
+        document.getElementById('sim-reset-btn').addEventListener('click', () => {
+          storedKeys.clear();
+          ledger.length = 0;
+          elEmailStatus.textContent = 'Ready to evaluate';
+          elEmailStatus.className = 'px-2.5 py-0.5 rounded-lg bg-inset border border-line caption-4 font-mono text-inkSecondary';
+          renderLedger();
+        });
+
+        document.getElementById('sim-btn-day18').addEventListener('click', () => {
+          elDay.value = 18;
+          elBudget.value = 500;
+          elEc2.value = 236;
+          elRds.value = 98;
+          elS3.value = 41;
+          runCheck();
+        });
+
+        document.getElementById('sim-btn-day19').addEventListener('click', () => {
+          elDay.value = 19;
+          elBudget.value = 500;
+          elEc2.value = 252;
+          elRds.value = 104;
+          elS3.value = 44;
+          runCheck();
+        });
+
+        document.getElementById('sim-btn-day20').addEventListener('click', () => {
+          elDay.value = 20;
+          elBudget.value = 500;
+          elEc2.value = 252;
+          elRds.value = 294;
+          elS3.value = 44;
+          runCheck();
+        });
+
+        updateUI();
+      }
+
+      /* -----------------------------------------------------------------------
+         8. CLIENT SIDE FORM VALIDATION (CALM SPECIFIC MESSAGES, NO ALERT)
+      ------------------------------------------------------------------------ */
+      function initChecklistForm() {
+        const form = document.getElementById('checklist-form');
+        const emailInput = document.getElementById('form-email');
+        const projectsSelect = document.getElementById('form-projects');
+        const feedback = document.getElementById('form-feedback');
+
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const email = emailInput.value.trim();
+          const projects = projectsSelect.value;
+          const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+          if (!email) {
+            feedback.className = 'caption-2 min-h-[20px] text-crimsonStatus';
+            feedback.textContent = 'Enter your work email address to receive the checklist.';
+            emailInput.focus();
+            return;
+          }
+          if (!validEmail) {
+            feedback.className = 'caption-2 min-h-[20px] text-crimsonStatus';
+            feedback.textContent = 'Enter a valid email address such as priya.nair@lab.edu.';
+            emailInput.focus();
+            return;
+          }
+          if (!projects) {
+            feedback.className = 'caption-2 min-h-[20px] text-crimsonStatus';
+            feedback.textContent = 'Select your approximate AWS project count to continue.';
+            projectsSelect.focus();
+            return;
+          }
+
+          feedback.className = 'caption-2 min-h-[20px] text-emeraldStatus';
+          feedback.textContent = `Checklist link sent to ${email}. Check your inbox for the Terraform and IAM policy templates.`;
+          form.reset();
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+         9. ACCESSIBLE FOOTER MODALS (PRIVACY, TERMS, BRANDED 404)
+      ------------------------------------------------------------------------ */
+      function initModals() {
+        const modal = document.getElementById('info-modal');
+        const title = document.getElementById('modal-title');
+        const body = document.getElementById('modal-body');
+        const closeBtn = document.getElementById('modal-close-btn');
+        const backBtn = document.getElementById('modal-back-btn');
+
+        const CONTENT = {
+          privacy: {
+            title: 'Privacy policy',
+            html: '<p>Cloud Resource Cost Watch runs entirely inside your own AWS account. Cost and Usage Report Parquet files remain in your KMS encrypted S3 bucket and are never sent to external servers.</p><p>Email addresses submitted on this page are used only to send the deployment checklist.</p>',
+          },
+          terms: {
+            title: 'Terms of use',
+            html: '<p>The Cloud Resource Cost Watch architecture and setup checklist are provided for self hosted deployment in your AWS environment. You retain full control over IAM roles, KMS keys, and project budgets.</p>',
+          },
+          notfound: {
+            title: '404 Page not found',
+            html: '<p class="font-mono caption-3 text-cobalt">Error 404</p><p>The page you requested does not exist on Cloud Resource Cost Watch. Return to the landing page to explore the nine step pipeline or test the lab_ml SHA 256 simulator.</p>',
+          },
+        };
+
+        function openModal(key) {
+          const item = CONTENT[key];
+          if (!item) return;
+          title.textContent = item.title;
+          body.innerHTML = item.html;
+          modal.classList.remove('hidden');
+          closeBtn.focus();
+        }
+
+        function closeModal() {
+          modal.classList.add('hidden');
+        }
+
+        document.querySelectorAll('[data-modal]').forEach((btn) => {
+          btn.addEventListener('click', () => openModal(btn.dataset.modal));
+        });
+        closeBtn.addEventListener('click', closeModal);
+        backBtn.addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) closeModal();
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+        });
+      }
+
+      window.onload = function () {
+        initVortexCanvas();
+        initNavigation();
+        initScrollReveals();
+        initProblemComparison();
+        initTaglineReveal();
+        initArchitecture();
+        initSimulator();
+        initChecklistForm();
+        initModals();
+      };
+    })();
+  </script>
+</body>
+</html>

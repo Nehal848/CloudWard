@@ -15,6 +15,7 @@ from burnwatch.app.handlers import _apply_live_rec_statuses, check_handler, conf
 from burnwatch.config import API_TOKENS, get_project_root
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+DIST_DIR = get_project_root() / "frontend" / "dist"
 
 
 def write_static_dashboard(base_dir: Path) -> Path:
@@ -68,6 +69,20 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            dist_index = DIST_DIR / "index.html"
+            if path.startswith("/assets/") and DIST_DIR.exists():
+                asset_path = (DIST_DIR / path.lstrip("/")).resolve()
+                if asset_path.is_file() and DIST_DIR.resolve() in asset_path.parents:
+                    ctype = (
+                        "text/css; charset=utf-8"
+                        if asset_path.suffix == ".css"
+                        else "application/javascript; charset=utf-8"
+                    )
+                    self._send_text(200, ctype, asset_path.read_text(encoding="utf-8"))
+                    return
+            if path in ("/", "/architecture", "/simulator", "/admin", "/docs", "/login", "/404") and dist_index.is_file():
+                self._send_text(200, "text/html; charset=utf-8", dist_index.read_text(encoding="utf-8"))
+                return
             if path == "/":
                 self._send_text(200, "text/html; charset=utf-8", (WEB_DIR / "index.html").read_text(encoding="utf-8"))
                 return
