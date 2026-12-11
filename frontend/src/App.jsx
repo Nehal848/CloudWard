@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Footer from './components/Footer';
 import Navbar from './components/Navbar';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import AdminPage from './pages/AdminPage';
 import ArchitecturePage from './pages/ArchitecturePage';
 import DocsPage from './pages/DocsPage';
@@ -17,6 +17,15 @@ function ScrollToTop() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [pathname]);
   return null;
+}
+
+function RequireAuth({ children }) {
+  const { auth } = useAuth();
+  const location = useLocation();
+  if (!auth.signedIn) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+  return children;
 }
 
 export default function App() {
@@ -35,11 +44,12 @@ export default function App() {
           <main id="main-content" className="flex-1">
             <Routes>
               <Route path="/" element={<OverviewPage />} />
-              <Route path="/architecture" element={<ArchitecturePage />} />
-              <Route path="/simulator" element={<SimulatorPage />} />
-              <Route path="/admin" element={<AdminPage />} />
-              <Route path="/docs" element={<DocsPage />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/architecture" element={<RequireAuth><ArchitecturePage /></RequireAuth>} />
+              <Route path="/simulator" element={<RequireAuth><SimulatorPage /></RequireAuth>} />
+              <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
+              <Route path="/docs" element={<RequireAuth><DocsPage /></RequireAuth>} />
+              <Route path="/404" element={<NotFoundPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </main>

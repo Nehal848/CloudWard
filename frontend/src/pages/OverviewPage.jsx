@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import OrbitalVortexCanvas from '../components/OrbitalVortexCanvas';
+import { useAuth } from '../context/AuthContext';
 
 const PROBLEM_DATA = {
   day18: {
@@ -27,6 +28,7 @@ const TAGLINE_WORDS =
   'One shared AWS bill hides every runaway cluster. Cost Watch names the project, ranks the driver, and alerts the owner once.'.split(' ');
 
 export default function OverviewPage() {
+  const { auth } = useAuth();
   const [pulseCount, setPulseCount] = useState(0);
   const [probMode, setProbMode] = useState('day18');
   const [activeWords, setActiveWords] = useState(TAGLINE_WORDS.length);
@@ -128,8 +130,8 @@ export default function OverviewPage() {
             </p>
 
             <div className="flex flex-col items-center gap-3 pt-2">
-              <Link to="/simulator" className="inline-flex items-center gap-2 btn-primary button-md">
-                <span>Open live simulator</span>
+              <Link to={auth.signedIn ? '/simulator' : '/login'} className="inline-flex items-center gap-2 btn-primary button-md">
+                <span>{auth.signedIn ? 'Open live simulator' : 'Sign in to explore'}</span>
                 <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" strokeWidth="20" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="40" y1="128" x2="216" y2="128" />
                   <polyline points="144 56 216 128 144 200" />
@@ -368,14 +370,14 @@ export default function OverviewPage() {
             ].map((card) => (
               <Link
                 key={card.to}
-                to={card.to}
+                to={auth.signedIn ? card.to : '/login'}
                 className="group bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4 hover:-translate-y-1 hover:border-lineStrong transition-transform duration-500 ease-weighted"
               >
                 <div className="space-y-3">
                   <h3 className="title-2 text-inkPrimary">{card.title}</h3>
                   <p className="body-6 text-inkSecondary">{card.desc}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 caption-3 text-cobalt">{card.cta} →</span>
+                <span className="inline-flex items-center gap-1 caption-3 text-cobalt">{auth.signedIn ? card.cta : 'Sign in to open'} →</span>
               </Link>
             ))}
           </div>

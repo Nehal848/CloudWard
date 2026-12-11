@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const MODAL_CONTENT = {
   privacy: {
@@ -19,6 +20,7 @@ const MODAL_CONTENT = {
 
 export default function Footer() {
   const [modalKey, setModalKey] = useState(null);
+  const { auth } = useAuth();
 
   useEffect(() => {
     function onKeyDown(e) {
@@ -43,10 +45,16 @@ export default function Footer() {
 
           <div className="flex flex-wrap items-center gap-4 caption-1 text-inkSecondary">
             <Link to="/" className="hover:text-inkPrimary transition-colors duration-300">Overview</Link>
-            <Link to="/architecture" className="hover:text-inkPrimary transition-colors duration-300">Architecture</Link>
-            <Link to="/simulator" className="hover:text-inkPrimary transition-colors duration-300">Live simulator</Link>
-            <Link to="/admin" className="hover:text-inkPrimary transition-colors duration-300">Admin console</Link>
-            <Link to="/docs" className="hover:text-inkPrimary transition-colors duration-300">Docs and FAQ</Link>
+            {auth.signedIn ? (
+              <>
+                <Link to="/architecture" className="hover:text-inkPrimary transition-colors duration-300">Architecture</Link>
+                <Link to="/simulator" className="hover:text-inkPrimary transition-colors duration-300">Live simulator</Link>
+                <Link to="/admin" className="hover:text-inkPrimary transition-colors duration-300">Admin console</Link>
+                <Link to="/docs" className="hover:text-inkPrimary transition-colors duration-300">Docs and FAQ</Link>
+              </>
+            ) : (
+              <Link to="/login" className="hover:text-inkPrimary transition-colors duration-300">Sign in</Link>
+            )}
             <button
               type="button"
               onClick={() => setModalKey('privacy')}
