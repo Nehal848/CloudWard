@@ -9,8 +9,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from burnwatch.adapters.local.notifier_outbox import OutboxNotifier
+from burnwatch.adapters.local.rules_json import JsonRuleStore
 from burnwatch.adapters.local.summary_files import FileSummaryWriter
-from burnwatch.app.handlers import check_handler, config_handler
+from burnwatch.app.handlers import _apply_live_rec_statuses, check_handler, config_handler
 from burnwatch.config import API_TOKENS, get_project_root
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -90,7 +91,20 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
                     if latest_path.exists()
                     else check_handler({"as_of": "2026-11-18", "period": "auto", "base_dir": base_dir})
                 )
+                data = _apply_live_rec_statuses(data, JsonRuleStore(base_dir / "data" / "budgets.json"))
                 self._send_json(200, data)
+                return
+            if path == "/api/anomalies":
+                latest_path = outputs_dir / "latest_status.json"
+                latest = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.exists() else {}
+                history = FileSummaryWriter(outputs_dir / "summaries").read_anomaly_history()
+                self._send_json(200, {"current": latest.get("anomalies", {}), "history": history})
+                return
+            if path == "/api/recommendations":
+                latest_path = outputs_dir / "latest_status.json"
+                data = json.loads(latest_path.read_text(encoding="utf-8")) if latest_path.exists() else {}
+                data = _apply_live_rec_statuses(data, JsonRuleStore(base_dir / "data" / "budgets.json"))
+                self._send_json(200, {"recommendations": data.get("recommendations", [])})
                 return
             if path == "/api/budgets":
                 resp = config_handler({"method": "GET", "base_dir": base_dir})
@@ -111,6 +125,29 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_PUT(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            if path.startswith("/api/recommendations/"):
+                identity = self._authenticate(require_write=True)
+                if not identity:
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                try:
+                    body = json.loads(raw_body)
+                except json.JSONDecodeError:
+                    self._send_json(400, {"error": "Invalid JSON body"})
+                    return
+                rec_id = path.removeprefix("/api/recommendations/")
+                try:
+                    updated = JsonRuleStore(base_dir / "data" / "budgets.json").update_recommendation_status(
+                        rec_id,
+                        str(body.get("status", "")),
+                        identity["user"],
+                        str(body.get("note", "")),
+                    )
+                    self._send_json(200, updated)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
             if not path.startswith("/api/budgets/"):
                 self._send_json(404, {"error": "Not found"})
                 return

@@ -195,6 +195,83 @@ function renderProjects(data) {
     acctCard.classList.add('hidden');
     acctPanel.innerHTML = '';
   }
+
+  renderAnomalies(data.anomalies);
+  renderForecastComparison(data.forecast_comparison);
+  renderRecommendations(data.recommendations || []);
+}
+
+function renderAnomalies(anomData) {
+  const el = document.getElementById('anomaliesPanel');
+  const items = anomData?.anomalies || [];
+  if (!items.length) {
+    el.textContent = anomData?.summary || 'No cost anomalies detected.';
+    return;
+  }
+  el.innerHTML = `<div class="meta">${anomData.summary}</div>` + items.map(a => `
+    <div class="alert-item">
+      <div class="card-head"><strong>${a.where}</strong><span class="badge sev-${a.severity}">${a.severity}</span></div>
+      <div>${a.what_changed}</div>
+      <div class="meta">Why: ${a.why_flagged}<br>Next: ${a.suggested_investigation}</div>
+    </div>`).join('');
+}
+
+function renderForecastComparison(fc) {
+  const el = document.getElementById('forecastComparisonPanel');
+  if (!fc || !fc.models || !Object.keys(fc.models).length) {
+    el.textContent = fc?.selection_reason || 'No forecast comparison data available.';
+    return;
+  }
+  const rows = Object.entries(fc.models).map(([name, m]) => {
+    const mae = m.mae !== null && m.mae !== undefined ? `$${m.mae.toFixed(2)}` : 'N/A';
+    const rmse = m.rmse !== null && m.rmse !== undefined ? `$${m.rmse.toFixed(2)}` : 'N/A';
+    const mape = m.mape_pct !== null && m.mape_pct !== undefined ? `${m.mape_pct.toFixed(1)}%` : 'N/A';
+    const pred = m.current_period_forecast !== null && m.current_period_forecast !== undefined
+      ? `$${m.current_period_forecast.toFixed(2)}` : 'N/A';
+    const active = name === fc.deployed_model ? ' <strong>(deployed)</strong>' : '';
+    return `<tr><td>${name}${active}</td><td>${m.points}</td><td>${mae}</td><td>${rmse}</td><td>${mape}</td><td>${pred}</td></tr>`;
+  }).join('');
+  el.innerHTML =
+    `<div class="meta">${fc.selection_reason}</div>` +
+    `<table class="table-wrap"><thead><tr><th>Model</th><th>Pts</th><th>MAE</th><th>RMSE</th><th>MAPE</th><th>Current Pred</th></tr></thead>` +
+    `<tbody>${rows}</tbody></table>`;
+}
+
+async function updateRecommendationStatus(recId, status) {
+  statusEl.textContent = 'Updating recommendation...';
+  const res = await fetch(apiUrl('/api/recommendations/' + encodeURIComponent(recId)), {
+    method: 'PUT',
+    headers: headers(),
+    body: JSON.stringify({ status })
+  });
+  statusEl.textContent = res.ok ? `Recommendation ${status}` : 'Update failed (' + res.status + ')';
+  await loadAll();
+}
+
+function renderRecommendations(recs) {
+  const el = document.getElementById('recommendationsPanel');
+  if (!recs.length) {
+    el.textContent = 'No optimization recommendations generated.';
+    return;
+  }
+  const canEdit = isFinOps();
+  el.innerHTML = recs.map(r => {
+    const impactAmt = r.potential_impact?.amount !== null && r.potential_impact?.amount !== undefined
+      ? `$${Number(r.potential_impact.amount).toFixed(2)}` : 'N/A';
+    const actions = canEdit
+      ? `<div class="controls" style="margin-top:6px;">` +
+        `<button class="btn-sm" onclick="updateRecommendationStatus('${r.recommendation_id}','ACKNOWLEDGED')">Acknowledge</button>` +
+        `<button class="btn-sm" onclick="updateRecommendationStatus('${r.recommendation_id}','DISMISSED')">Dismiss</button>` +
+        `<button class="btn-sm" onclick="updateRecommendationStatus('${r.recommendation_id}','OPEN')">Reopen</button></div>`
+      : '';
+    return `<div class="alert-item">
+      <div class="card-head"><strong>${r.category} (${r.service || r.project_id || 'All'})</strong><span class="badge rec-${r.status}">${r.status}</span></div>
+      <div>${r.what_changed}</div>
+      <div class="meta">Where: ${r.where} | Confidence: ${r.confidence} | Impact (${r.potential_impact?.type}): ${impactAmt}<br>` +
+      `Why: ${r.why_flagged}<br>Action: ${r.suggested_next_action}</div>
+      ${actions}
+    </div>`;
+  }).join('');
 }
 
 function renderAlerts(data) {

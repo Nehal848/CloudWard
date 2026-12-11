@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -14,6 +15,12 @@ from typing import Any
 
 from burnwatch.bootstrap import build_api_container, build_container
 from burnwatch.config import (
+    ANOMALY_COOLDOWN_DAYS,
+    ANOMALY_MIN_BASELINE_DAYS,
+    ANOMALY_MIN_DOLLAR_DELTA,
+    ANOMALY_MIN_PCT_DEVIATION,
+    ANOMALY_Z_THRESHOLD,
+    FORECAST_MIN_BACKTEST_POINTS,
     FRESHNESS_CURRENT_MAX_LAG_DAYS,
     FRESHNESS_DELAYED_MAX_LAG_DAYS,
     MAX_RETRIES,
@@ -23,6 +30,7 @@ from burnwatch.config import (
     get_project_root,
 )
 from burnwatch.core.aggregator import aggregate_spend, sum_services
+from burnwatch.core.anomaly import detect_anomalies
 from burnwatch.core.drivers import compute_top_drivers
 from burnwatch.core.finops import (
     compute_account_breakdown,
@@ -33,6 +41,8 @@ from burnwatch.core.finops import (
     previous_billing_period_and_cutoff,
 )
 from burnwatch.core.fingerprint import compute_breach_id
+from burnwatch.core.forecast_eval import evaluate_forecast_models
+from burnwatch.core.recommendations import generate_recommendations
 from burnwatch.core.forecast import compute_forecast
 from burnwatch.core.tiers import (
     TIER_SEVERITY,
@@ -359,13 +369,16 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     current_warnings = list(getattr(container.usage_source, "warnings", []))
 
     prev_period, prev_cutoff = previous_billing_period_and_cutoff(as_of, billing_period)
+    prev_y, prev_m = (int(x) for x in prev_period.split("-", 1))
+    prev_month_end = date(prev_y, prev_m, calendar.monthrange(prev_y, prev_m)[1])
     try:
-        prev_rows = container.usage_source.load_usage(prev_cutoff, prev_period)
+        prev_full_rows = container.usage_source.load_usage(prev_month_end, prev_period)
     except Exception:
-        prev_rows = []
+        prev_full_rows = []
     finally:
         if hasattr(container.usage_source, "warnings"):
             container.usage_source.warnings = current_warnings
+    prev_rows = [r for r in prev_full_rows if r.usage_date <= prev_cutoff]
 
     aggregated = aggregate_spend(rows)
     budgets = container.rule_store.list_budgets()
@@ -472,16 +485,97 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     )
 
     warnings = current_warnings
+    project_dicts = [s.to_dict() for s in statuses]
+
+    # Phase 4: Optional & fault-isolated cost intelligence (never breaks core budget checks)
+    enable_intel_raw = event.get("enable_cost_intelligence")
+    enable_intel = (
+        bool(enable_intel_raw)
+        if enable_intel_raw is not None
+        else os.environ.get("ENABLE_COST_INTELLIGENCE", "true").lower() not in ("0", "false", "no")
+    )
+    anomalies_result: dict[str, Any] = {
+        "enabled": False,
+        "anomalies": [],
+        "active_alerts": [],
+        "summary": "Cost intelligence disabled.",
+    }
+    forecast_comparison: dict[str, Any] = {
+        "baseline_model": "linear_run_rate",
+        "deployed_model": "linear_run_rate",
+        "improvement_justified": False,
+        "selection_reason": "Using linear_run_rate baseline.",
+        "models": {},
+    }
+    recommendations: list[dict[str, Any]] = []
+
+    if enable_intel:
+        intel_start = time.perf_counter()
+        try:
+            prior_anomaly_history = (
+                container.summary_writer.read_anomaly_history()
+                if hasattr(container.summary_writer, "read_anomaly_history")
+                else []
+            )
+            anomalies_result = detect_anomalies(
+                current_rows=rows,
+                historical_rows=prev_full_rows,
+                as_of=as_of,
+                billing_period=billing_period,
+                prior_history=prior_anomaly_history,
+                min_baseline_days=int(event.get("anomaly_min_baseline_days", ANOMALY_MIN_BASELINE_DAYS)),
+                z_threshold=float(event.get("anomaly_z_threshold", ANOMALY_Z_THRESHOLD)),
+                min_pct_deviation=float(event.get("anomaly_min_pct_deviation", ANOMALY_MIN_PCT_DEVIATION)),
+                min_dollar_delta=float(event.get("anomaly_min_dollar_delta", ANOMALY_MIN_DOLLAR_DELTA)),
+                cooldown_days=int(event.get("anomaly_cooldown_days", ANOMALY_COOLDOWN_DAYS)),
+            )
+            if hasattr(container.summary_writer, "append_anomalies") and anomalies_result.get("anomalies"):
+                container.summary_writer.append_anomalies(anomalies_result["anomalies"])
+
+            forecast_comparison = evaluate_forecast_models(
+                all_rows=list(prev_full_rows) + list(rows),
+                as_of=as_of,
+                current_billing_period=billing_period,
+                min_backtest_points=int(event.get("forecast_min_backtest_points", FORECAST_MIN_BACKTEST_POINTS)),
+            )
+            rec_statuses = container.rule_store.get_recommendation_statuses()
+            recommendations = generate_recommendations(
+                billing_period=billing_period,
+                projects=project_dicts,
+                allocation=allocation,
+                historical=historical,
+                anomalies_result=anomalies_result,
+                status_overrides=rec_statuses,
+            )
+        except Exception as exc:
+            container.logger.log(
+                run_id,
+                "_intelligence",
+                "cost_intelligence_failed",
+                (time.perf_counter() - intel_start) * 1000.0,
+                error=str(exc),
+            )
+            anomalies_result = {
+                "enabled": False,
+                "error": str(exc),
+                "anomalies": [],
+                "active_alerts": [],
+                "summary": f"Cost intelligence skipped due to error: {exc}",
+            }
+
     result = {
         "run_id": run_id,
         "as_of": as_of.isoformat(),
         "billing_period": billing_period,
-        "projects": [s.to_dict() for s in statuses],
+        "projects": project_dicts,
         "unassigned": unassigned_status.to_dict(),
         "allocation": allocation,
         "freshness": freshness,
         "historical": historical,
         "account_breakdown": account_breakdown,
+        "anomalies": anomalies_result,
+        "forecast_comparison": forecast_comparison,
+        "recommendations": recommendations,
         "warnings": warnings,
         "metrics": {
             "checked": len(budgets),
@@ -491,6 +585,8 @@ def check_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
             "unassigned_cost": round(unassigned_cost, 2),
             "total_spend": allocation["total_spend"],
             "tag_coverage_pct": allocation["tag_coverage_pct"],
+            "anomalies_detected": len(anomalies_result.get("anomalies") or []),
+            "recommendations_open": sum(1 for r in recommendations if r.get("status") == "OPEN"),
         },
     }
 
@@ -542,6 +638,22 @@ def _invoke_check_for_api(as_of: str, base_dir: Path) -> dict[str, Any]:
     return check_handler({"as_of": as_of, "period": "auto", "base_dir": base_dir})
 
 
+def _apply_live_rec_statuses(data: dict[str, Any], rule_store: Any) -> dict[str, Any]:
+    """Overlay latest persisted recommendation statuses onto a status payload."""
+    recs = data.get("recommendations")
+    if not recs:
+        return data
+    overrides = rule_store.get_recommendation_statuses()
+    for rec in recs:
+        ov = overrides.get(rec.get("recommendation_id"))
+        if ov:
+            rec["status"] = ov.get("status", rec.get("status", "OPEN"))
+            rec["status_updated_by"] = ov.get("updated_by")
+            rec["status_updated_at"] = ov.get("updated_at")
+            rec["status_note"] = ov.get("note")
+    return data
+
+
 def api_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """API Gateway HTTP API v2 handler enforcing Cognito group RBAC across all routes."""
     http_ctx = (event.get("requestContext") or {}).get("http") or {}
@@ -568,11 +680,57 @@ def api_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
             if data is None:
                 today_iso = datetime.now(timezone.utc).date().isoformat()
                 data = _invoke_check_for_api(today_iso, base_dir)
-            return _json_response(200, data)
+            return _json_response(200, _apply_live_rec_statuses(data, container.rule_store))
         latest_path = base_dir / "outputs" / "latest_status.json"
         if latest_path.exists():
-            return _json_response(200, json.loads(latest_path.read_text(encoding="utf-8")))
+            data = json.loads(latest_path.read_text(encoding="utf-8"))
+            return _json_response(200, _apply_live_rec_statuses(data, container.rule_store))
         return _json_response(200, check_handler({"as_of": "2026-11-18", "period": "auto", "base_dir": base_dir}))
+
+    if method == "GET" and raw_path == "/api/anomalies":
+        history = (
+            container.summary_writer.read_anomaly_history()
+            if hasattr(container.summary_writer, "read_anomaly_history")
+            else []
+        )
+        latest = None
+        if container.backend == "aws" and hasattr(container.summary_writer, "read_latest_status"):
+            latest = container.summary_writer.read_latest_status()
+        elif (base_dir / "outputs" / "latest_status.json").exists():
+            latest = json.loads((base_dir / "outputs" / "latest_status.json").read_text(encoding="utf-8"))
+        current = (latest or {}).get("anomalies", {"enabled": True, "anomalies": []})
+        return _json_response(200, {"current": current, "history": history})
+
+    if method == "GET" and raw_path == "/api/recommendations":
+        latest = None
+        if container.backend == "aws" and hasattr(container.summary_writer, "read_latest_status"):
+            latest = container.summary_writer.read_latest_status()
+        elif (base_dir / "outputs" / "latest_status.json").exists():
+            latest = json.loads((base_dir / "outputs" / "latest_status.json").read_text(encoding="utf-8"))
+        if latest is None:
+            return _json_response(200, {"recommendations": []})
+        _apply_live_rec_statuses(latest, container.rule_store)
+        return _json_response(200, {"recommendations": latest.get("recommendations", [])})
+
+    if method == "PUT" and raw_path.startswith("/api/recommendations/"):
+        rec_id = path_params.get("id") or raw_path.removeprefix("/api/recommendations/")
+        if not rec_id:
+            return _json_response(400, {"error": "recommendation_id is required"})
+        raw_body = event.get("body")
+        try:
+            body = json.loads(raw_body) if isinstance(raw_body, str) else dict(raw_body or {})
+        except json.JSONDecodeError:
+            return _json_response(400, {"error": "Invalid JSON body"})
+        try:
+            updated_rec = container.rule_store.update_recommendation_status(
+                str(rec_id),
+                str(body.get("status", "")),
+                actor,
+                str(body.get("note", "")),
+            )
+            return _json_response(200, updated_rec)
+        except ValueError as exc:
+            return _json_response(400, {"error": str(exc)})
 
     if method == "GET" and raw_path == "/api/alerts":
         if container.backend == "aws" and hasattr(container.summary_writer, "list_summaries"):

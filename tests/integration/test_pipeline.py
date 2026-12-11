@@ -353,3 +353,18 @@ def test_phase3_finops_pipeline_parity_multi_account_and_mom(tmp_path: Path) -> 
     assert proj["forecast_details"]["methodology"] == "linear_run_rate"
     assert proj["forecast_details"]["data_quality"] == "PROVISIONAL"  # 1 active day < 7
     assert proj["forecast_details"]["historical_mtd_delta_pct"] == pytest.approx(100.0)
+
+
+def test_phase4_intelligence_failure_isolated_from_core_pipeline(
+    sample_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _boom(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        raise RuntimeError("Synthetic intelligence error")
+
+    monkeypatch.setattr("burnwatch.app.handlers.detect_anomalies", _boom)
+    res = check_handler({"as_of": "2026-11-18", "base_dir": sample_workspace})
+    # Core budget alerts & metrics still succeed cleanly despite intelligence failure
+    assert res["metrics"]["failed"] == 0
+    assert res["metrics"]["alerts_sent"] == 3
+    assert res["anomalies"]["enabled"] is False
+    assert "Synthetic intelligence error" in res["anomalies"]["error"]

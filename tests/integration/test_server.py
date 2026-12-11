@@ -89,7 +89,45 @@ def test_server_endpoints_and_role_checks(sample_workspace: Path) -> None:
     assert "freshness" in proj_res
     assert "historical" in proj_res
     assert "account_breakdown" in proj_res
+    assert "anomalies" in proj_res
+    assert "forecast_comparison" in proj_res
+    assert "recommendations" in proj_res
     assert "forecast_details" in proj_res["projects"][0]
+
+    # Phase 4 endpoints + RBAC: Viewer can read, cannot update recommendation status
+    status, _, anom_res = _dispatch(handler_cls, "GET", "/api/anomalies", token="viewer-token")
+    assert status == 200
+    assert "current" in anom_res
+
+    status, _, recs_res = _dispatch(handler_cls, "GET", "/api/recommendations", token="viewer-token")
+    assert status == 200
+    recs = recs_res["recommendations"]
+    assert len(recs) >= 1
+    rec_id = recs[0]["recommendation_id"]
+
+    status, _, _ = _dispatch(
+        handler_cls,
+        "PUT",
+        f"/api/recommendations/{rec_id}",
+        token="viewer-token",
+        body={"status": "ACKNOWLEDGED"},
+    )
+    assert status == 403
+
+    status, _, upd_rec = _dispatch(
+        handler_cls,
+        "PUT",
+        f"/api/recommendations/{rec_id}",
+        token="finops-token",
+        body={"status": "ACKNOWLEDGED", "note": "Investigating with owner"},
+    )
+    assert status == 200
+    assert upd_rec["status"] == "ACKNOWLEDGED"
+
+    status, _, recs_after = _dispatch(handler_cls, "GET", "/api/recommendations", token="viewer-token")
+    assert status == 200
+    matched = [r for r in recs_after["recommendations"] if r["recommendation_id"] == rec_id][0]
+    assert matched["status"] == "ACKNOWLEDGED"
 
     status, _, alerts_res = _dispatch(handler_cls, "GET", "/api/alerts", token="viewer-token")
     assert status == 200

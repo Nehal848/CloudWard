@@ -580,6 +580,24 @@ Resources:
             ApiId: !Ref AdminApi
             Path: /api/run-check
             Method: POST
+        GetAnomalies:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/anomalies
+            Method: GET
+        GetRecommendations:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/recommendations
+            Method: GET
+        UpdateRecommendation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AdminApi
+            Path: /api/recommendations/{id}
+            Method: PUT
 
   ApiFunctionLogGroup:
     Type: AWS::Logs::LogGroup

@@ -75,6 +75,8 @@ class DynamoRuleStore(RuleStore):
         ]
 
     def get_budget(self, project_id: str) -> Budget | None:
+        if str(project_id).startswith("_"):
+            return None
         item = self.table.get_item(Key={"project_id": project_id}).get("Item")
         return Budget.from_dict(_from_dynamo_value(item)) if item else None
 
@@ -117,3 +119,47 @@ class DynamoRuleStore(RuleStore):
         ]
         records.sort(key=lambda r: r.get("when", ""))
         return records
+
+    def get_recommendation_statuses(self) -> dict[str, dict[str, Any]]:
+        statuses: dict[str, dict[str, Any]] = {}
+        for item in self._scan_all():
+            pid = str(item.get("project_id", ""))
+            if pid.startswith("_rec#"):
+                rec_id = pid.removeprefix("_rec#")
+                statuses[rec_id] = {
+                    "recommendation_id": rec_id,
+                    "status": item.get("status", "OPEN"),
+                    "updated_by": item.get("updated_by"),
+                    "updated_at": item.get("updated_at"),
+                    "note": item.get("note", ""),
+                }
+        return statuses
+
+    def update_recommendation_status(
+        self,
+        recommendation_id: str,
+        status: str,
+        actor: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        normalized = str(status).upper().strip()
+        if normalized not in ("OPEN", "ACKNOWLEDGED", "DISMISSED"):
+            raise ValueError("status must be one of: OPEN, ACKNOWLEDGED, DISMISSED")
+        now_iso = datetime.now(timezone.utc).isoformat()
+        entry = {
+            "recommendation_id": recommendation_id,
+            "status": normalized,
+            "updated_by": actor,
+            "updated_at": now_iso,
+            "note": note,
+        }
+        self.table.put_item(
+            Item=_to_dynamo_value(
+                {
+                    "project_id": f"_rec#{recommendation_id}",
+                    "entry_type": "recommendation_status",
+                    **entry,
+                }
+            )
+        )
+        return entry

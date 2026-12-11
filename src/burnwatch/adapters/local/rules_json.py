@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from burnwatch.adapters.local.state_json import _get_lock
 from burnwatch.core.tiers import validate_thresholds
 from burnwatch.models import Budget
 from burnwatch.ports import RuleStore
@@ -48,7 +49,7 @@ class JsonRuleStore(RuleStore):
 
     def __init__(self, json_path: Path) -> None:
         self.json_path = Path(json_path)
-        self._lock = threading.Lock()
+        self._lock = _get_lock(self.json_path)
 
     def _read_raw(self) -> dict[str, Any]:
         if not self.json_path.exists():
@@ -60,7 +61,9 @@ class JsonRuleStore(RuleStore):
 
     def _write_raw(self, data: dict[str, Any]) -> None:
         self.json_path.parent.mkdir(parents=True, exist_ok=True)
-        self.json_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp_path = self.json_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, self.json_path)
 
     def list_budgets(self) -> list[Budget]:
         with self._lock:
@@ -102,3 +105,31 @@ class JsonRuleStore(RuleStore):
     def get_history(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._read_raw()["history"])
+
+    def get_recommendation_statuses(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return dict(self._read_raw().get("recommendation_statuses") or {})
+
+    def update_recommendation_status(
+        self,
+        recommendation_id: str,
+        status: str,
+        actor: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        normalized = str(status).upper().strip()
+        if normalized not in ("OPEN", "ACKNOWLEDGED", "DISMISSED"):
+            raise ValueError("status must be one of: OPEN, ACKNOWLEDGED, DISMISSED")
+        with self._lock:
+            data = self._read_raw()
+            statuses = data.setdefault("recommendation_statuses", {})
+            entry = {
+                "recommendation_id": recommendation_id,
+                "status": normalized,
+                "updated_by": actor,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "note": note,
+            }
+            statuses[recommendation_id] = entry
+            self._write_raw(data)
+            return dict(entry)

@@ -32,6 +32,14 @@ main { max-width: 1200px; margin: 0 auto; padding: 20px; display: grid; gap: 20p
 .fresh-DELAYED { background: var(--watch); }
 .fresh-INCOMPLETE { background: var(--warn); }
 .fresh-UNKNOWN { background: #64748b; color: #fff; }
+.sev-HIGH { background: var(--crit); color: #fff; }
+.sev-MEDIUM { background: var(--warn); }
+.rec-OPEN { background: #38bdf8; }
+.rec-ACKNOWLEDGED { background: var(--ok); }
+.rec-DISMISSED { background: #64748b; color: #fff; }
+.btn-sm { padding: 3px 8px; font-size: 0.75rem; margin-right: 4px; }
+.table-wrap { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 8px; }
+.table-wrap th, .table-wrap td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .bar-wrap { position: relative; height: 12px; background: #0f172a; border-radius: 6px; margin: 10px 0; }
 .bar-fill { height: 100%; border-radius: 6px; }
 .bar-marker { position: absolute; top: -3px; width: 2px; height: 18px; background: #fff; }

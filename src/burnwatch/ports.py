@@ -38,6 +38,20 @@ class RuleStore(ABC):
     def get_history(self) -> list[dict[str, Any]]:
         """Return budget change history records."""
 
+    def get_recommendation_statuses(self) -> dict[str, dict[str, Any]]:
+        """Return persisted recommendation status overrides keyed by recommendation_id."""
+        return {}
+
+    def update_recommendation_status(
+        self,
+        recommendation_id: str,
+        status: str,
+        actor: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Persist recommendation status (`OPEN`, `ACKNOWLEDGED`, `DISMISSED`)."""
+        raise NotImplementedError
+
 
 class NotificationDeliveryError(RuntimeError):
     """Raised when one or more notification channels fail during delivery."""

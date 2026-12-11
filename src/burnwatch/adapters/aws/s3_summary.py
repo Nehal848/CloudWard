@@ -119,3 +119,55 @@ class S3SummaryWriter(SummaryWriter):
             return json.loads(resp["Body"].read().decode("utf-8"))
         except Exception:
             return None
+
+    def read_anomaly_history(self) -> list[dict[str, Any]]:
+        """Read persisted anomaly history from S3."""
+        try:
+            resp = self.s3.get_object(Bucket=self.bucket, Key="anomalies/history.json")
+            return json.loads(resp["Body"].read().decode("utf-8"))
+        except Exception:
+            return []
+
+    def append_anomalies(self, anomalies: list[dict[str, Any]]) -> None:
+        """Append unique anomaly records to S3 anomaly history.
+
+        Operational assumption: CheckFunction runs with ReservedConcurrentExecutions=1
+        (single-writer). When S3 returns an ETag on read, uses conditional IfMatch
+        with one retry to protect against rare concurrent writers.
+        """
+        if not anomalies:
+            return
+        for attempt in range(2):
+            etag: str | None = None
+            try:
+                resp = self.s3.get_object(Bucket=self.bucket, Key="anomalies/history.json")
+                etag = resp.get("ETag")
+                existing = json.loads(resp["Body"].read().decode("utf-8"))
+            except Exception:
+                existing = []
+
+            seen_ids = {item.get("anomaly_id") for item in existing}
+            for item in anomalies:
+                if item.get("anomaly_id") not in seen_ids:
+                    existing.append(item)
+                    seen_ids.add(item.get("anomaly_id"))
+
+            put_kwargs: dict[str, Any] = {
+                "Bucket": self.bucket,
+                "Key": "anomalies/history.json",
+                "Body": (json.dumps(existing[-500:], indent=2) + "\n").encode("utf-8"),
+                "ContentType": "application/json",
+            }
+            if etag:
+                put_kwargs["IfMatch"] = etag
+            try:
+                self.s3.put_object(**put_kwargs)
+                return
+            except Exception as exc:
+                if attempt == 0 and "PreconditionFailed" in str(exc):
+                    continue
+                if "IfMatch" in put_kwargs and "unexpected keyword" in str(exc):
+                    put_kwargs.pop("IfMatch", None)
+                    self.s3.put_object(**put_kwargs)
+                    return
+                raise

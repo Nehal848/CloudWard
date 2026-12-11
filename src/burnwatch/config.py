@@ -18,6 +18,14 @@ UNASSIGNED_PROJECT: str = "unassigned"
 FRESHNESS_CURRENT_MAX_LAG_DAYS: int = 1
 FRESHNESS_DELAYED_MAX_LAG_DAYS: int = 3
 
+# Phase 4 Cost Intelligence defaults (all optional / non-breaking)
+ANOMALY_MIN_BASELINE_DAYS: int = 7
+ANOMALY_Z_THRESHOLD: float = 2.5
+ANOMALY_MIN_PCT_DEVIATION: float = 50.0
+ANOMALY_MIN_DOLLAR_DELTA: float = 10.0
+ANOMALY_COOLDOWN_DAYS: int = 7
+FORECAST_MIN_BACKTEST_POINTS: int = 2
+
 # Retry settings for per-project check resilience
 MAX_RETRIES: int = 3
 RETRY_BASE_DELAY_SECONDS: float = 0.01

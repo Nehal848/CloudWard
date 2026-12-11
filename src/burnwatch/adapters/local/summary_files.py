@@ -92,3 +92,25 @@ class FileSummaryWriter(SummaryWriter):
             return []
         files = sorted(self.summaries_dir.glob("*.json"), reverse=True)[:limit]
         return [json.loads(p.read_text(encoding="utf-8")) for p in files]
+
+    def read_anomaly_history(self) -> list[dict[str, Any]]:
+        path = self.summaries_dir.parent / "anomalies.json"
+        if not path.exists():
+            return []
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def append_anomalies(self, anomalies: list[dict[str, Any]]) -> None:
+        if not anomalies:
+            return
+        path = self.summaries_dir.parent / "anomalies.json"
+        with self._lock:
+            existing: list[dict[str, Any]] = (
+                json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            )
+            seen_ids = {item.get("anomaly_id") for item in existing}
+            for item in anomalies:
+                if item.get("anomaly_id") not in seen_ids:
+                    existing.append(item)
+                    seen_ids.add(item.get("anomaly_id"))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(existing[-500:], indent=2) + "\n", encoding="utf-8")

@@ -154,6 +154,39 @@ def test_api_handler_cognito_rbac_viewer_vs_finops(sample_workspace: Path, monke
     assert f_put["statusCode"] == 200
     assert json.loads(f_put["body"])["monthly_budget"] == 750.0
 
+    # Phase 4 recommendations RBAC in AWS API Gateway handler
+    v_recs = api_handler(_make_jwt_event("GET", "/api/recommendations", groups=["Viewer"], base_dir=sample_workspace))
+    assert v_recs["statusCode"] == 200
+    rec_list = json.loads(v_recs["body"])["recommendations"]
+    assert len(rec_list) >= 1
+    rid = rec_list[0]["recommendation_id"]
+
+    v_rec_put = api_handler(
+        _make_jwt_event(
+            "PUT",
+            f"/api/recommendations/{rid}",
+            groups=["Viewer"],
+            path_params={"id": rid},
+            body={"status": "DISMISSED"},
+            base_dir=sample_workspace,
+        )
+    )
+    assert v_rec_put["statusCode"] == 403
+
+    f_rec_put = api_handler(
+        _make_jwt_event(
+            "PUT",
+            f"/api/recommendations/{rid}",
+            groups=["FinOps"],
+            email="lead-finops@example.edu",
+            path_params={"id": rid},
+            body={"status": "DISMISSED"},
+            base_dir=sample_workspace,
+        )
+    )
+    assert f_rec_put["statusCode"] == 200
+    assert json.loads(f_rec_put["body"])["status"] == "DISMISSED"
+
 
 def _load_sam_template() -> dict[str, Any]:
     class _CfnLoader(yaml.SafeLoader):
@@ -247,9 +280,22 @@ def test_sam_template_production_hardening() -> None:
         "GetBudgets",
         "UpdateBudget",
         "RunCheck",
+        "GetAnomalies",
+        "GetRecommendations",
+        "UpdateRecommendation",
     }
     assert events["HealthCheck"]["Properties"]["Auth"]["Authorizer"] == "NONE"
-    for protected_ev in ("GetProjects", "GetAlerts", "GetSummary", "GetBudgets", "UpdateBudget", "RunCheck"):
+    for protected_ev in (
+        "GetProjects",
+        "GetAlerts",
+        "GetSummary",
+        "GetBudgets",
+        "UpdateBudget",
+        "RunCheck",
+        "GetAnomalies",
+        "GetRecommendations",
+        "UpdateRecommendation",
+    ):
         assert "Auth" not in events[protected_ev]["Properties"]
 
     # Cognito strong password policy & admin-only creation
