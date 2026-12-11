@@ -1,0 +1,38 @@
+{
+  "id": "2026-11-18_student-api_CRIT_3e68e581",
+  "project_id": "student-api",
+  "billing_period": "2026-11",
+  "as_of": "2026-11-18",
+  "spend": 160.0,
+  "monthly_budget": 150.0,
+  "pct_used": 106.7,
+  "forecast_spend": 266.67,
+  "forecast_pct": 177.8,
+  "forecast_method": "linear_run_rate",
+  "tier": "CRIT",
+  "display_tier": "CRIT",
+  "trigger": "actual",
+  "top_drivers": [
+    {
+      "service": "EC2",
+      "amount": 90.0,
+      "share_pct": 56.2
+    },
+    {
+      "service": "RDS",
+      "amount": 45.0,
+      "share_pct": 28.1
+    },
+    {
+      "service": "S3",
+      "amount": 25.0,
+      "share_pct": 15.6
+    }
+  ],
+  "owner": {
+    "name": "Sam Rivera",
+    "email": "sam.rivera@example.edu"
+  },
+  "fingerprint": "3e68e581afbe6e820d581770d14db297053c18edf4a9036f4df254dccdee946e",
+  "created_at": "2026-12-10T16:41:49.755660+00:00"
+}

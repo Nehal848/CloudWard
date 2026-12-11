@@ -1,0 +1,44 @@
+{
+  "fingerprints": {
+    "b92a71c491261b0684e684c396f4e38f4d552a87ea6ee81922b61d61b144a0ff": {
+      "project_id": "lab-ml",
+      "billing_period": "2026-11",
+      "effective_tier": "FORECAST_CRIT",
+      "top_driver": "EC2",
+      "created_at": "2026-12-10T16:41:49.754153+00:00"
+    },
+    "aedfac5f9ab838e783e569c2bf87688f02988a9f5c54140e43cf60446e0bae3d": {
+      "project_id": "research-hpc",
+      "billing_period": "2026-11",
+      "effective_tier": "WATCH",
+      "top_driver": "EC2",
+      "created_at": "2026-12-10T16:41:49.755660+00:00"
+    },
+    "3e68e581afbe6e820d581770d14db297053c18edf4a9036f4df254dccdee946e": {
+      "project_id": "student-api",
+      "billing_period": "2026-11",
+      "effective_tier": "CRIT",
+      "top_driver": "EC2",
+      "created_at": "2026-12-10T16:41:49.755660+00:00"
+    },
+    "315e4d66a1f157a4132b8b2372eb8b477d2e046d156629b91fba4431beb995b9": {
+      "project_id": "research-hpc",
+      "billing_period": "2026-11",
+      "effective_tier": "WATCH",
+      "top_driver": "Data Transfer",
+      "created_at": "2026-12-10T16:41:50.646128+00:00"
+    },
+    "7d200aa299ef7eea3f39ff09000823ccd2673682440d43fc7a2b7f91c6f8ec91": {
+      "project_id": "lab-ml",
+      "billing_period": "2026-11",
+      "effective_tier": "CRIT",
+      "top_driver": "EC2",
+      "created_at": "2026-12-10T16:41:50.986806+00:00"
+    }
+  },
+  "last_alert_by_project": {
+    "lab-ml": "2026-12-10T16:41:50.986806+00:00",
+    "research-hpc": "2026-12-10T16:41:50.646128+00:00",
+    "student-api": "2026-12-10T16:41:49.755660+00:00"
+  }
+}

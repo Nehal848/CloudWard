@@ -1,0 +1,16 @@
+To: Maya Lin <maya.lin@example.edu>
+Subject: [BurnWatch] lab-ml is CRIT (2026-11)
+
+Project: lab-ml
+As of: 2026-11-22 (Billing period: 2026-11)
+Tier: CRIT (trigger: actual)
+Spend: $507.00 / $500.00 (101.4%)
+Forecast: $691.36 (138% of budget)
+
+Top cost drivers:
+  - EC2: $293.00 (57.8%)
+  - RDS: $121.00 (23.9%)
+  - S3: $56.00 (11.0%)
+  - Other: $37.00 (7.3%)
+
+Fingerprint: 7d200aa299ef7eea3f39ff09000823ccd2673682440d43fc7a2b7f91c6f8ec91

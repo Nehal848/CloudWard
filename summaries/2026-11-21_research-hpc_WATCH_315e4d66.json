@@ -1,0 +1,43 @@
+{
+  "id": "2026-11-21_research-hpc_WATCH_315e4d66",
+  "project_id": "research-hpc",
+  "billing_period": "2026-11",
+  "as_of": "2026-11-21",
+  "spend": 650.0,
+  "monthly_budget": 1000.0,
+  "pct_used": 65.0,
+  "forecast_spend": 928.57,
+  "forecast_pct": 92.9,
+  "forecast_method": "linear_run_rate",
+  "tier": "WATCH",
+  "display_tier": "WATCH",
+  "trigger": "actual",
+  "top_drivers": [
+    {
+      "service": "Data Transfer",
+      "amount": 290.0,
+      "share_pct": 44.6
+    },
+    {
+      "service": "EC2",
+      "amount": 270.0,
+      "share_pct": 41.5
+    },
+    {
+      "service": "S3",
+      "amount": 60.0,
+      "share_pct": 9.2
+    },
+    {
+      "service": "Other",
+      "amount": 30.0,
+      "share_pct": 4.6
+    }
+  ],
+  "owner": {
+    "name": "Dr. Priya Nair",
+    "email": "priya.nair@example.edu"
+  },
+  "fingerprint": "315e4d66a1f157a4132b8b2372eb8b477d2e046d156629b91fba4431beb995b9",
+  "created_at": "2026-12-10T16:41:50.646128+00:00"
+}

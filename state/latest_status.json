@@ -1,0 +1,215 @@
+{
+  "run_id": "f5a8c6b1f36f",
+  "as_of": "2026-11-22",
+  "billing_period": "2026-11",
+  "projects": [
+    {
+      "project_id": "lab-ml",
+      "billing_period": "2026-11",
+      "as_of": "2026-11-22",
+      "spend": 507.0,
+      "monthly_budget": 500.0,
+      "pct_used": 101.4,
+      "actual_tier": "CRIT",
+      "effective_tier": "CRIT",
+      "display_tier": "CRIT",
+      "forecast_spend": 691.36,
+      "forecast_pct": 138.3,
+      "forecast_method": "linear_run_rate",
+      "trigger": "actual",
+      "top_drivers": [
+        {
+          "service": "EC2",
+          "amount": 293.0,
+          "share_pct": 57.8
+        },
+        {
+          "service": "RDS",
+          "amount": 121.0,
+          "share_pct": 23.9
+        },
+        {
+          "service": "S3",
+          "amount": 56.0,
+          "share_pct": 11.0
+        },
+        {
+          "service": "Other",
+          "amount": 37.0,
+          "share_pct": 7.3
+        }
+      ],
+      "owner_name": "Maya Lin",
+      "owner_email": "maya.lin@example.edu",
+      "sms_enabled": true,
+      "fingerprint": "7d200aa299ef7eea3f39ff09000823ccd2673682440d43fc7a2b7f91c6f8ec91",
+      "last_alert_at": "2026-12-10T16:41:50.986806+00:00",
+      "is_unassigned": false
+    },
+    {
+      "project_id": "club-web",
+      "billing_period": "2026-11",
+      "as_of": "2026-11-22",
+      "spend": 79.64,
+      "monthly_budget": 200.0,
+      "pct_used": 39.8,
+      "actual_tier": "OK",
+      "effective_tier": "OK",
+      "display_tier": "OK",
+      "forecast_spend": 108.6,
+      "forecast_pct": 54.3,
+      "forecast_method": "linear_run_rate",
+      "trigger": "actual",
+      "top_drivers": [
+        {
+          "service": "EC2",
+          "amount": 43.28,
+          "share_pct": 54.3
+        },
+        {
+          "service": "S3",
+          "amount": 22.36,
+          "share_pct": 28.1
+        },
+        {
+          "service": "CloudWatch",
+          "amount": 14.0,
+          "share_pct": 17.6
+        }
+      ],
+      "owner_name": "Devon Patel",
+      "owner_email": "devon.patel@example.edu",
+      "sms_enabled": false,
+      "fingerprint": null,
+      "last_alert_at": null,
+      "is_unassigned": false
+    },
+    {
+      "project_id": "research-hpc",
+      "billing_period": "2026-11",
+      "as_of": "2026-11-22",
+      "spend": 666.02,
+      "monthly_budget": 1000.0,
+      "pct_used": 66.6,
+      "actual_tier": "WATCH",
+      "effective_tier": "WATCH",
+      "display_tier": "WATCH",
+      "forecast_spend": 908.21,
+      "forecast_pct": 90.8,
+      "forecast_method": "linear_run_rate",
+      "trigger": "actual",
+      "top_drivers": [
+        {
+          "service": "Data Transfer",
+          "amount": 302.34,
+          "share_pct": 45.4
+        },
+        {
+          "service": "EC2",
+          "amount": 273.68,
+          "share_pct": 41.1
+        },
+        {
+          "service": "S3",
+          "amount": 60.0,
+          "share_pct": 9.0
+        },
+        {
+          "service": "Other",
+          "amount": 30.0,
+          "share_pct": 4.5
+        }
+      ],
+      "owner_name": "Dr. Priya Nair",
+      "owner_email": "priya.nair@example.edu",
+      "sms_enabled": false,
+      "fingerprint": "315e4d66a1f157a4132b8b2372eb8b477d2e046d156629b91fba4431beb995b9",
+      "last_alert_at": "2026-12-10T16:41:50.646128+00:00",
+      "is_unassigned": false
+    },
+    {
+      "project_id": "student-api",
+      "billing_period": "2026-11",
+      "as_of": "2026-11-22",
+      "spend": 180.73,
+      "monthly_budget": 150.0,
+      "pct_used": 120.5,
+      "actual_tier": "CRIT",
+      "effective_tier": "CRIT",
+      "display_tier": "CRIT",
+      "forecast_spend": 246.45,
+      "forecast_pct": 164.3,
+      "forecast_method": "linear_run_rate",
+      "trigger": "actual",
+      "top_drivers": [
+        {
+          "service": "EC2",
+          "amount": 102.59,
+          "share_pct": 56.8
+        },
+        {
+          "service": "RDS",
+          "amount": 53.14,
+          "share_pct": 29.4
+        },
+        {
+          "service": "S3",
+          "amount": 25.0,
+          "share_pct": 13.8
+        }
+      ],
+      "owner_name": "Sam Rivera",
+      "owner_email": "sam.rivera@example.edu",
+      "sms_enabled": false,
+      "fingerprint": "3e68e581afbe6e820d581770d14db297053c18edf4a9036f4df254dccdee946e",
+      "last_alert_at": "2026-12-10T16:41:49.755660+00:00",
+      "is_unassigned": false
+    }
+  ],
+  "unassigned": {
+    "project_id": "unassigned",
+    "billing_period": "2026-11",
+    "as_of": "2026-11-22",
+    "spend": 55.84,
+    "monthly_budget": null,
+    "pct_used": null,
+    "actual_tier": "UNASSIGNED",
+    "effective_tier": "UNASSIGNED",
+    "display_tier": "UNASSIGNED",
+    "forecast_spend": null,
+    "forecast_pct": null,
+    "forecast_method": "none",
+    "trigger": "none",
+    "top_drivers": [
+      {
+        "service": "EC2",
+        "amount": 24.0,
+        "share_pct": 43.0
+      },
+      {
+        "service": "NAT Gateway",
+        "amount": 22.84,
+        "share_pct": 40.9
+      },
+      {
+        "service": "S3",
+        "amount": 9.0,
+        "share_pct": 16.1
+      }
+    ],
+    "owner_name": "Unassigned",
+    "owner_email": "",
+    "sms_enabled": false,
+    "fingerprint": null,
+    "last_alert_at": null,
+    "is_unassigned": true
+  },
+  "warnings": [],
+  "metrics": {
+    "checked": 4,
+    "alerts_sent": 1,
+    "suppressed": 2,
+    "failed": 0,
+    "unassigned_cost": 55.84
+  }
+}

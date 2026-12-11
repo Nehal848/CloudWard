@@ -1,0 +1,16 @@
+To: Dr. Priya Nair <priya.nair@example.edu>
+Subject: [BurnWatch] research-hpc is WATCH (2026-11)
+
+Project: research-hpc
+As of: 2026-11-18 (Billing period: 2026-11)
+Tier: WATCH (trigger: actual)
+Spend: $560.00 / $1000.00 (56.0%)
+Forecast: $933.33 (93% of budget)
+
+Top cost drivers:
+  - EC2: $260.00 (46.4%)
+  - Data Transfer: $210.00 (37.5%)
+  - S3: $60.00 (10.7%)
+  - Other: $30.00 (5.4%)
+
+Fingerprint: aedfac5f9ab838e783e569c2bf87688f02988a9f5c54140e43cf60446e0bae3d

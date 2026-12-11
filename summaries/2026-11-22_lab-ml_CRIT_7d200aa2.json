@@ -1,0 +1,43 @@
+{
+  "id": "2026-11-22_lab-ml_CRIT_7d200aa2",
+  "project_id": "lab-ml",
+  "billing_period": "2026-11",
+  "as_of": "2026-11-22",
+  "spend": 507.0,
+  "monthly_budget": 500.0,
+  "pct_used": 101.4,
+  "forecast_spend": 691.36,
+  "forecast_pct": 138.3,
+  "forecast_method": "linear_run_rate",
+  "tier": "CRIT",
+  "display_tier": "CRIT",
+  "trigger": "actual",
+  "top_drivers": [
+    {
+      "service": "EC2",
+      "amount": 293.0,
+      "share_pct": 57.8
+    },
+    {
+      "service": "RDS",
+      "amount": 121.0,
+      "share_pct": 23.9
+    },
+    {
+      "service": "S3",
+      "amount": 56.0,
+      "share_pct": 11.0
+    },
+    {
+      "service": "Other",
+      "amount": 37.0,
+      "share_pct": 7.3
+    }
+  ],
+  "owner": {
+    "name": "Maya Lin",
+    "email": "maya.lin@example.edu"
+  },
+  "fingerprint": "7d200aa299ef7eea3f39ff09000823ccd2673682440d43fc7a2b7f91c6f8ec91",
+  "created_at": "2026-12-10T16:41:50.986806+00:00"
+}
