@@ -31,9 +31,10 @@ def format_report(result: dict) -> str:
             f"{d['service']} ${d['amount']:.0f} ({d['share_pct']:.0f}%)"
             for d in proj["top_drivers"]
         )
+        pct_str = f"{proj['pct_used']:>5.1f}%" if proj["pct_used"] is not None else "  N/A "
         lines.append(
             f"{proj['project_id']:<14} | ${proj['spend']:>6.2f} / ${proj['monthly_budget']:>6.0f} "
-            f"({proj['pct_used']:>5.1f}%) | fc: {fc:<14} | {proj['display_tier']:<15}"
+            f"({pct_str}) | fc: {fc:<14} | {proj['display_tier']:<15}"
         )
         lines.append(f"  drivers: {drivers}")
 

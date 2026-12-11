@@ -32,7 +32,8 @@ function renderProjects(data) {
   const grid = document.getElementById('projectsGrid');
   grid.innerHTML = '';
   for (const p of data.projects) {
-    const pct = Math.min(p.pct_used || 0, 100);
+    const pct = p.pct_used !== null && p.pct_used !== undefined ? Math.min(Math.max(p.pct_used, 0), 100) : 100;
+    const pctLabel = p.pct_used !== null && p.pct_used !== undefined ? `${p.pct_used.toFixed(1)}%` : 'N/A (zero budget)';
     const fc = p.forecast_pct !== null
       ? `${p.forecast_pct.toFixed(0)}% ($${p.forecast_spend.toFixed(0)})` : 'N/A';
     const drivers = p.top_drivers
@@ -41,7 +42,7 @@ function renderProjects(data) {
     card.className = 'card';
     card.innerHTML = `
       <div class="card-head"><strong>${p.project_id}</strong><span class="badge tier-${p.effective_tier}">${p.display_tier}</span></div>
-      <div class="meta">$${p.spend.toFixed(2)} / $${p.monthly_budget.toFixed(0)} (${p.pct_used.toFixed(1)}%) &bull; Forecast: ${fc}</div>
+      <div class="meta">$${p.spend.toFixed(2)} / $${p.monthly_budget.toFixed(0)} (${pctLabel}) &bull; Forecast: ${fc}</div>
       <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%;background:${tierColor[p.effective_tier] || 'var(--ok)'}"></div>
       <div class="bar-marker" style="left:${pct}%"></div></div>
       <div class="meta">Owner: ${p.owner_name} (${p.owner_email})<br>Last alert: ${p.last_alert_at || 'Never'}</div>
@@ -58,9 +59,10 @@ function renderAlerts(data) {
   const feed = document.getElementById('alertsFeed');
   const items = data.alerts || [];
   if (!items.length) { feed.textContent = 'No alerts emitted yet.'; return; }
-  feed.innerHTML = items.slice().reverse().map(a =>
-    `<div class="alert-item"><strong>${a.project_id}</strong> [${a.display_tier}] $${a.spend.toFixed(2)} (${a.pct_used.toFixed(0)}%) &mdash; Top: ${a.top_drivers[0]?.service || 'N/A'} <span class="meta">(${a.as_of})</span></div>`
-  ).join('');
+  feed.innerHTML = items.slice().reverse().map(a => {
+    const aPct = a.pct_used !== null && a.pct_used !== undefined ? `${a.pct_used.toFixed(0)}%` : 'N/A';
+    return `<div class="alert-item"><strong>${a.project_id}</strong> [${a.display_tier}] $${a.spend.toFixed(2)} (${aPct}) &mdash; Top: ${a.top_drivers[0]?.service || 'N/A'} <span class="meta">(${a.as_of})</span></div>`;
+  }).join('');
 }
 
 function renderBudgetEditor(data) {

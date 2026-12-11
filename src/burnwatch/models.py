@@ -14,6 +14,9 @@ class UsageRow:
     product_code: str
     unblended_cost: float
     project_id: str
+    line_item_id: str | None = None
+    line_item_type: str | None = None
+    currency: str = "USD"
 
 
 @dataclass
@@ -126,7 +129,7 @@ class Alert:
     trigger: str
     spend: float
     monthly_budget: float
-    pct_used: float
+    pct_used: float | None
     forecast_spend: float | None
     forecast_pct: float | None
     top_drivers: list[Driver]
@@ -140,7 +143,8 @@ class Alert:
         """Serialize alert to a JSON-compatible dictionary."""
         data = asdict(self)
         data["spend"] = round(self.spend, 2)
-        data["pct_used"] = round(self.pct_used, 1)
+        if self.pct_used is not None:
+            data["pct_used"] = round(self.pct_used, 1)
         if self.forecast_spend is not None:
             data["forecast_spend"] = round(self.forecast_spend, 2)
         if self.forecast_pct is not None:

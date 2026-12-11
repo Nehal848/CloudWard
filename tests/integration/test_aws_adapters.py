@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import pytest
+
 from burnwatch.adapters.aws.athena_usage import AthenaUsageSource
 from burnwatch.adapters.aws.dynamodb_rules import DynamoRuleStore
 from burnwatch.adapters.aws.dynamodb_state import DynamoStateStore
@@ -12,6 +14,7 @@ from burnwatch.adapters.aws.s3_summary import S3SummaryWriter
 from burnwatch.adapters.aws.sns_ses_notifier import SnsSesNotifier
 from burnwatch.adapters.aws.sqs_dlq import SqsDeadLetterQueue
 from burnwatch.models import Alert, Budget
+from burnwatch.ports import NotificationDeliveryError
 
 
 class _ConditionalError(Exception):
@@ -25,15 +28,64 @@ class _FakeDynamoClient:
     def __init__(self) -> None:
         self.items: dict[str, dict[str, Any]] = {}
 
-    def put_item(self, TableName: str, Item: dict[str, Any], ConditionExpression: str) -> None:
+    def put_item(
+        self, TableName: str, Item: dict[str, Any], ConditionExpression: str | None = None
+    ) -> None:
         fp = Item["fingerprint"]["S"]
-        if fp in self.items:
+        if ConditionExpression == "attribute_not_exists(fingerprint)" and fp in self.items:
             raise _ConditionalError("ConditionalCheckFailedException")
-        self.items[fp] = Item
+        self.items[fp] = dict(Item)
 
     def get_item(self, TableName: str, Key: dict[str, Any]) -> dict[str, Any]:
         fp = Key["fingerprint"]["S"]
-        return {"Item": self.items[fp]} if fp in self.items else {}
+        return {"Item": dict(self.items[fp])} if fp in self.items else {}
+
+    def update_item(
+        self,
+        TableName: str,
+        Key: dict[str, Any],
+        UpdateExpression: str,
+        ExpressionAttributeValues: dict[str, Any],
+        ConditionExpression: str | None = None,
+        ExpressionAttributeNames: dict[str, str] | None = None,
+    ) -> None:
+        fp = Key["fingerprint"]["S"]
+        item = self.items.get(fp)
+        if ConditionExpression and "attribute_exists(fingerprint)" in ConditionExpression and item is None:
+            raise _ConditionalError("ConditionalCheckFailedException")
+        if item is None:
+            item = {"fingerprint": {"S": fp}}
+            self.items[fp] = item
+
+        # Evaluate lifecycle conditions faithfully for mocked tests
+        if ConditionExpression:
+            st = item.get("status", {}).get("S", "")
+            highest = int(item.get("highest_sent_severity", {}).get("N", "0"))
+            p_sev = int(item.get("pending_severity", {}).get("N", "0"))
+            last_err = item.get("last_error", {}).get("S", "")
+            lease = item.get("lease_expires_at", {}).get("S", "")
+
+            if "highest_sent_severity < :sev" in ConditionExpression:
+                target_sev = int(ExpressionAttributeValues[":sev"]["N"])
+                if not (highest < target_sev):
+                    raise _ConditionalError("ConditionalCheckFailedException")
+                if "pending_severity = :sev" in ConditionExpression:
+                    now_val = ExpressionAttributeValues[":now"]["S"]
+                    if not (st == "PENDING" and p_sev == target_sev and (last_err != "" or lease <= now_val)):
+                        raise _ConditionalError("ConditionalCheckFailedException")
+                elif "#st = :detected" in ConditionExpression:
+                    if not (st in ("DETECTED", "SENT") or (st == "PENDING" and p_sev < target_sev)):
+                        raise _ConditionalError("ConditionalCheckFailedException")
+            elif "#st = :pending AND pending_alert_id = :aid" in ConditionExpression:
+                if not (st == "PENDING" and item.get("pending_alert_id", {}).get("S", "") == ExpressionAttributeValues[":aid"]["S"]):
+                    raise _ConditionalError("ConditionalCheckFailedException")
+
+        names = ExpressionAttributeNames or {}
+        set_part = UpdateExpression.removeprefix("SET ").strip()
+        for assignment in set_part.split(","):
+            lhs, rhs = [x.strip() for x in assignment.split("=", 1)]
+            attr = names.get(lhs, lhs)
+            item[attr] = ExpressionAttributeValues[rhs]
 
 
 class _FakeSes:
@@ -45,10 +97,15 @@ class _FakeSes:
 
 
 class _FakeSns:
-    def __init__(self) -> None:
+    def __init__(self, fail_first: bool = False) -> None:
         self.published: list[dict[str, Any]] = []
+        self.fail_first = fail_first
+        self.calls = 0
 
     def publish(self, **kwargs: Any) -> None:
+        self.calls += 1
+        if self.fail_first and self.calls == 1:
+            raise RuntimeError("SNS 503")
         self.published.append(kwargs)
 
 
@@ -92,7 +149,54 @@ def test_aws_adapters_with_mocks(sample_alert: Alert) -> None:
     assert len(sqs.messages) == 1
 
 
+def test_dynamodb_lifecycle_and_sns_partial_retry(sample_alert: Alert) -> None:
+    ddb = DynamoStateStore("BurnWatchState", client=_FakeDynamoClient())
+    ctx = {"spend": 412.0}
+    claim = ddb.begin_notification(
+        "breach-ml", "lab-ml", "2026-11", "FORECAST_CRIT", 3, "a-fc", "2026-11-18T10:00:00+00:00", ctx
+    )
+    assert claim["action"] == "send"
+
+    ses, sns = _FakeSes(), _FakeSns(fail_first=True)
+    notifier = SnsSesNotifier("noreply@example.com", "arn:aws:sns:us-east-1:123:topic", ses, sns)
+
+    with pytest.raises(NotificationDeliveryError) as exc_info:
+        notifier.send(sample_alert, skip_channels=claim["skip_channels"])
+    assert exc_info.value.delivered_channels == {"email"}
+
+    ddb.mark_notification_failed(
+        "breach-ml", str(exc_info.value), "2026-11-18T10:00:02+00:00", delivered_channels={"email"}
+    )
+
+    retry_claim = ddb.begin_notification(
+        "breach-ml", "lab-ml", "2026-11", "FORECAST_CRIT", 3, "a-fc-new", "2026-11-18T10:00:05+00:00", ctx
+    )
+    assert retry_claim["action"] == "send"
+    assert retry_claim["alert_id"] == "a-fc"
+    assert retry_claim["skip_channels"] == {"email"}
+
+    notifier.send(sample_alert, skip_channels=retry_claim["skip_channels"])
+    ddb.mark_notification_sent("breach-ml", "a-fc", "FORECAST_CRIT", 3, "2026-11-18T10:00:06+00:00", ctx)
+    assert len(ses.sent) == 1
+    assert len(sns.published) == 1
+    assert ddb.get_last_alert_at("lab-ml") == "2026-11-18T10:00:06+00:00"
+
+    # Same severity suppressed; escalation to CRIT (4) allowed
+    dup_claim = ddb.begin_notification(
+        "breach-ml", "lab-ml", "2026-11", "FORECAST_CRIT", 3, "a-fc2", "2026-11-19T10:00:00+00:00", ctx
+    )
+    assert dup_claim["action"] == "suppress"
+
+    esc_claim = ddb.begin_notification(
+        "breach-ml", "lab-ml", "2026-11", "CRIT", 4, "a-crit", "2026-11-22T10:00:00+00:00", ctx
+    )
+    assert esc_claim["action"] == "send"
+
+
 class _FakeAthena:
+    def __init__(self, rows: list[dict[str, Any]] | None = None) -> None:
+        self._rows = rows
+
     def start_query_execution(self, **kwargs: Any) -> dict[str, str]:
         return {"QueryExecutionId": "q-1"}
 
@@ -100,16 +204,15 @@ class _FakeAthena:
         return {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
 
     def get_paginator(self, name: str) -> Any:
+        rows = self._rows or [
+            {"Data": [{"VarCharValue": "h1"}, {"VarCharValue": "h2"}, {"VarCharValue": "h3"}, {"VarCharValue": "h4"}, {"VarCharValue": "h5"}]},
+            {"Data": [{"VarCharValue": "2026-11-01"}, {"VarCharValue": "2026-11-18"}, {"VarCharValue": "EC2"}, {"VarCharValue": "42.50"}, {"VarCharValue": "lab-ml"}]},
+        ]
+
         class _Pag:
             def paginate(self, QueryExecutionId: str) -> list[dict[str, Any]]:
-                return [{
-                    "ResultSet": {
-                        "Rows": [
-                            {"Data": [{"VarCharValue": "h1"}, {"VarCharValue": "h2"}, {"VarCharValue": "h3"}, {"VarCharValue": "h4"}, {"VarCharValue": "h5"}]},
-                            {"Data": [{"VarCharValue": "2026-11-01"}, {"VarCharValue": "2026-11-18"}, {"VarCharValue": "EC2"}, {"VarCharValue": "42.50"}, {"VarCharValue": "lab-ml"}]},
-                        ]
-                    }
-                }]
+                return [{"ResultSet": {"Rows": rows}}]
+
         return _Pag()
 
 
@@ -135,10 +238,27 @@ class _FakeDynamoResource:
 
 
 def test_athena_and_dynamo_rules_adapters() -> None:
-    rows = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena()).load_usage(date(2026, 11, 18), "2026-11")
+    default_src = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena())
+    assert default_src.include_cur_metadata is True
+    rows = default_src.load_usage(date(2026, 11, 18), "2026-11")
     assert len(rows) == 1
     assert rows[0].project_id == "lab-ml"
     assert rows[0].unblended_cost == 42.50
+
+    # Default metadata mode: deduplicates identity_line_item_id, allows Credit, rejects negative Usage, skips non-USD
+    meta_rows = [
+        {"Data": [{"VarCharValue": c} for c in range(9)]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "100.00", "lab-ml", "id-1", "t1", "Usage", "USD"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "100.00", "lab-ml", "id-1", "t1", "Usage", "USD"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-25.00", "lab-ml", "id-2", "t2", "Credit", "USD"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "EC2", "-15.00", "lab-ml", "id-4", "t4", "Usage", "USD"]]},
+        {"Data": [{"VarCharValue": v} for v in ["2026-11-01", "2026-11-18", "S3", "10.00", "lab-ml", "id-3", "t3", "Usage", "EUR"]]},
+    ]
+    src = AthenaUsageSource("db", "tbl", "s3://out/", client=_FakeAthena(meta_rows))
+    parsed = src.load_usage(date(2026, 11, 18), "2026-11")
+    assert len(parsed) == 2
+    assert sum(r.unblended_cost for r in parsed) == pytest.approx(75.0)
+    assert len(src.warnings) == 3
 
     rules = DynamoRuleStore("BurnWatchRules", resource=_FakeDynamoResource())
     assert len(rules.list_budgets()) == 1

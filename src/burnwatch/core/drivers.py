@@ -19,10 +19,13 @@ def compute_top_drivers(
         ((svc, amt) for svc, amt in service_totals.items() if amt > 0),
         key=lambda item: (-item[1], item[0]),
     )
+    positive_total = sum(amt for _, amt in ranked)
+    if positive_total <= 0:
+        return []
 
     drivers: list[Driver] = []
     for svc, amt in ranked[:top_n]:
-        drivers.append(Driver(service=svc, amount=amt, share_pct=(amt / total_spend) * 100.0))
+        drivers.append(Driver(service=svc, amount=amt, share_pct=(amt / positive_total) * 100.0))
 
     other_amount = sum(amt for _, amt in ranked[top_n:])
     if other_amount > 0:
@@ -30,7 +33,7 @@ def compute_top_drivers(
             Driver(
                 service="Other",
                 amount=other_amount,
-                share_pct=(other_amount / total_spend) * 100.0,
+                share_pct=(other_amount / positive_total) * 100.0,
             )
         )
     return drivers

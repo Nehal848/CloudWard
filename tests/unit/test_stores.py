@@ -55,6 +55,68 @@ def test_state_store_conditional_put(tmp_path: Path) -> None:
     assert store.get_last_alert_at("lab-ml") == "2026-11-18T00:00:00Z"
 
 
+def test_state_store_lifecycle_and_partial_retry(tmp_path: Path) -> None:
+    store = JsonStateStore(tmp_path / "state.json")
+    ctx = {"spend": 280.0, "top_drivers": [{"service": "EC2", "amount": 280.0, "share_pct": 100.0}]}
+
+    # Claim WATCH (severity 1) -> PENDING
+    c1 = store.begin_notification(
+        "breach-1", "lab-ml", "2026-11", "WATCH", 1, "a1", "2026-11-18T10:00:00+00:00", ctx
+    )
+    assert c1["action"] == "send"
+    assert c1["skip_channels"] == set()
+    assert c1["state"]["status"] == "PENDING"
+
+    # Concurrent worker while lease active -> suppressed (in_flight)
+    c_concurrent = store.begin_notification(
+        "breach-1", "lab-ml", "2026-11", "WATCH", 1, "a1b", "2026-11-18T10:00:10+00:00", ctx
+    )
+    assert c_concurrent["action"] == "suppress"
+    assert c_concurrent["reason"] == "in_flight"
+
+    # Partial failure: email delivered, sms failed -> stays PENDING and retryable
+    failed = store.mark_notification_failed(
+        "breach-1", "SNS timeout", "2026-11-18T10:00:15+00:00", delivered_channels={"email"}
+    )
+    assert failed["status"] == "PENDING"
+    assert failed["email_sent"] is True
+    assert failed["sms_sent"] is False
+
+    # Retry preserves alert_id and skips email
+    c_retry = store.begin_notification(
+        "breach-1", "lab-ml", "2026-11", "WATCH", 1, "a1-new", "2026-11-18T10:00:20+00:00", ctx
+    )
+    assert c_retry["action"] == "send"
+    assert c_retry["alert_id"] == "a1"
+    assert c_retry["skip_channels"] == {"email"}
+
+    # Complete delivery -> SENT
+    sent = store.mark_notification_sent(
+        "breach-1", "a1", "WATCH", 1, "2026-11-18T10:00:25+00:00", ctx
+    )
+    assert sent["status"] == "SENT"
+    assert sent["highest_sent_severity"] == 1
+    assert store.get_last_alert_at("lab-ml") == "2026-11-18T10:00:25+00:00"
+
+    # Same or lower severity suppressed
+    c_same = store.begin_notification(
+        "breach-1", "lab-ml", "2026-11", "WATCH", 1, "a2", "2026-11-18T11:00:00+00:00", ctx
+    )
+    assert c_same["action"] == "suppress"
+
+    # Escalation to FORECAST_CRIT (3) and then CRIT (4) both send
+    c_fc = store.begin_notification(
+        "breach-1", "lab-ml", "2026-11", "FORECAST_CRIT", 3, "a3", "2026-11-19T10:00:00+00:00", ctx
+    )
+    assert c_fc["action"] == "send"
+    store.mark_notification_sent("breach-1", "a3", "FORECAST_CRIT", 3, "2026-11-19T10:00:05+00:00", ctx)
+
+    c_crit = store.begin_notification(
+        "breach-1", "lab-ml", "2026-11", "CRIT", 4, "a4", "2026-11-22T10:00:00+00:00", ctx
+    )
+    assert c_crit["action"] == "send"
+
+
 def test_notifier_summary_dlq_and_logger(tmp_path: Path, sample_alert: Alert) -> None:
     outbox = OutboxNotifier(tmp_path / "outbox")
     files = outbox.send(sample_alert)

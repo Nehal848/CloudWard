@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from burnwatch.core.tiers import validate_thresholds
 from burnwatch.models import Budget
 from burnwatch.ports import RuleStore
 
@@ -22,7 +24,7 @@ def validate_budget_payload(payload: dict[str, Any]) -> None:
             amount = float(payload["monthly_budget"])
         except (TypeError, ValueError) as exc:
             raise ValueError("monthly_budget must be a number") from exc
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             raise ValueError("monthly_budget must be positive")
 
     if "thresholds" in payload:
@@ -33,8 +35,7 @@ def validate_budget_payload(payload: dict[str, Any]) -> None:
             t0, t1, t2 = (float(raw[0]), float(raw[1]), float(raw[2]))
         except (TypeError, ValueError) as exc:
             raise ValueError("thresholds must be numeric") from exc
-        if not (0 < t0 < t1 < t2):
-            raise ValueError("thresholds must be strictly ascending and positive")
+        validate_thresholds((t0, t1, t2))
 
     if "owner_email" in payload:
         email = str(payload["owner_email"]).strip()

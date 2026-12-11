@@ -11,7 +11,7 @@
 - `src/burnwatch/core/tiers.py`: Pure tier classification (`OK`, `WATCH`, `WARN`, `FORECAST_CRIT`, `CRIT`) and severity ordering.
 - `src/burnwatch/core/forecast.py`: Pure linear run-rate month-end forecast gated by `MIN_FORECAST_DAYS = 7`.
 - `src/burnwatch/core/drivers.py`: Ranks top-3 cost drivers and aggregates the remainder into `Other`.
-- `src/burnwatch/core/fingerprint.py`: Computes SHA-256 Breach Fingerprints from `project_id|billing_period|effective_tier|top_driver_name`.
+- `src/burnwatch/core/fingerprint.py`: Computes SHA-256 breach identity (`project_id|billing_period`) separated from severity and cost drivers.
 - `src/burnwatch/adapters/local/*`: Local offline adapters (`usage_csv.py`, `rules_json.py`, `state_json.py`, `notifier_outbox.py`, `summary_files.py`, `dlq_files.py`) writing to `outputs/`.
 - `src/burnwatch/adapters/aws/*`: AWS adapters (`athena_usage.py`, `dynamodb_rules.py`, `dynamodb_state.py`, `sns_ses_notifier.py`, `s3_summary.py`, `sqs_dlq.py`) using `boto3` when `BURNWATCH_BACKEND=aws`.
 - `src/burnwatch/observability/logger.py`: Thread-safe JSON-lines logger (`outputs/logs/burnwatch.jsonl` / CloudWatch Logs).

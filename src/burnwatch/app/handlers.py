@@ -20,11 +20,13 @@ from burnwatch.config import (
 )
 from burnwatch.core.aggregator import aggregate_spend, sum_services
 from burnwatch.core.drivers import compute_top_drivers
-from burnwatch.core.fingerprint import compute_fingerprint
+from burnwatch.core.fingerprint import compute_breach_id
 from burnwatch.core.forecast import compute_forecast
 from burnwatch.core.tiers import (
+    TIER_SEVERITY,
     compute_actual_tier,
     compute_effective_tier,
+    compute_pct_used,
     format_display_tier,
     is_alertable_tier,
 )
@@ -50,8 +52,8 @@ def _evaluate_single_project(
         raise RuntimeError(f"Injected failure for project '{budget.project_id}'")
 
     spend = sum_services(service_totals)
-    pct_used = (spend / budget.monthly_budget) * 100.0 if budget.monthly_budget > 0 else 0.0
-    actual_tier = compute_actual_tier(pct_used, budget.thresholds)
+    pct_used = compute_pct_used(spend, budget.monthly_budget)
+    actual_tier = compute_actual_tier(pct_used, budget.thresholds, spend=spend)
     forecast_spend, forecast_pct, forecast_method = compute_forecast(
         spend, budget.monthly_budget, as_of
     )
@@ -60,26 +62,35 @@ def _evaluate_single_project(
     trigger = "forecast" if effective_tier == "FORECAST_CRIT" else "actual"
     top_drivers = compute_top_drivers(service_totals)
 
+    breach_id = compute_breach_id(budget.project_id, billing_period)
     fingerprint: str | None = None
     outcome = "ok"
+    context = {
+        "current_tier": effective_tier,
+        "spend": round(spend, 2),
+        "pct_used": round(pct_used, 1) if pct_used is not None else None,
+        "top_drivers": [d.to_dict() for d in top_drivers],
+        "as_of": as_of.isoformat(),
+    }
+
     if is_alertable_tier(effective_tier) and top_drivers:
-        top_driver_name = top_drivers[0].service
-        fingerprint = compute_fingerprint(
-            budget.project_id, billing_period, effective_tier, top_driver_name
-        )
+        fingerprint = breach_id
+        severity = TIER_SEVERITY[effective_tier]
         now_iso = datetime.now(timezone.utc).isoformat()
-        alert_id = f"{as_of.isoformat()}_{budget.project_id}_{effective_tier}_{fingerprint[:8]}"
-        written = container.state_store.put_if_absent(
-            fingerprint,
-            {
-                "project_id": budget.project_id,
-                "billing_period": billing_period,
-                "effective_tier": effective_tier,
-                "top_driver": top_driver_name,
-                "created_at": now_iso,
-            },
+        proposed_alert_id = f"{as_of.isoformat()}_{budget.project_id}_{effective_tier}_{breach_id[:8]}"
+        claim = container.state_store.begin_notification(
+            breach_id=breach_id,
+            project_id=budget.project_id,
+            billing_period=billing_period,
+            effective_tier=effective_tier,
+            severity=severity,
+            alert_id=proposed_alert_id,
+            now_iso=now_iso,
+            context=context,
         )
-        if written:
+        if claim["action"] == "send":
+            alert_id = str(claim["alert_id"])
+            skip_channels = set(claim.get("skip_channels") or ())
             alert = Alert(
                 alert_id=alert_id,
                 project_id=budget.project_id,
@@ -97,14 +108,62 @@ def _evaluate_single_project(
                 owner_name=budget.owner_name,
                 owner_email=budget.owner_email,
                 sms_enabled=budget.sms_enabled,
-                fingerprint=fingerprint,
+                fingerprint=breach_id,
                 created_at=now_iso,
             )
-            container.notifier.send(alert)
+            try:
+                container.notifier.send(alert, skip_channels=skip_channels)
+            except Exception as exc:
+                delivered = set(getattr(exc, "delivered_channels", ()))
+                container.state_store.mark_notification_failed(
+                    breach_id,
+                    str(exc),
+                    datetime.now(timezone.utc).isoformat(),
+                    delivered_channels=delivered,
+                )
+                raise
+
+            sent_iso = datetime.now(timezone.utc).isoformat()
+            container.state_store.mark_notification_sent(
+                breach_id=breach_id,
+                alert_id=alert_id,
+                effective_tier=effective_tier,
+                severity=severity,
+                now_iso=sent_iso,
+                context=context,
+            )
             container.summary_writer.write(alert, forecast_method)
             outcome = "alert_sent"
         else:
             outcome = "suppressed_duplicate"
+            state_data = claim.get("state") or {}
+            last_alert_id = claim.get("alert_id") or state_data.get("last_alert_id")
+            if last_alert_id and claim.get("reason") == "severity_already_notified":
+                summary_snapshot = Alert(
+                    alert_id=str(last_alert_id),
+                    project_id=budget.project_id,
+                    billing_period=billing_period,
+                    as_of=as_of.isoformat(),
+                    effective_tier=effective_tier,
+                    display_tier=display_tier,
+                    trigger=trigger,
+                    spend=spend,
+                    monthly_budget=budget.monthly_budget,
+                    pct_used=pct_used,
+                    forecast_spend=forecast_spend,
+                    forecast_pct=forecast_pct,
+                    top_drivers=top_drivers,
+                    owner_name=budget.owner_name,
+                    owner_email=budget.owner_email,
+                    sms_enabled=budget.sms_enabled,
+                    fingerprint=breach_id,
+                    created_at=str(state_data.get("last_alert_at") or now_iso),
+                )
+                container.summary_writer.write(summary_snapshot, forecast_method)
+    else:
+        container.state_store.update_breach_context(
+            breach_id, context, datetime.now(timezone.utc).isoformat()
+        )
 
     status = ProjectStatus(
         project_id=budget.project_id,

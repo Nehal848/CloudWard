@@ -39,8 +39,16 @@ class RuleStore(ABC):
         """Return budget change history records."""
 
 
+class NotificationDeliveryError(RuntimeError):
+    """Raised when one or more notification channels fail during delivery."""
+
+    def __init__(self, message: str, delivered_channels: set[str] | None = None) -> None:
+        super().__init__(message)
+        self.delivered_channels: set[str] = set(delivered_channels or ())
+
+
 class StateStore(ABC):
-    """Abstract deduplication state store for Breach Fingerprints."""
+    """Abstract deduplication and notification-lifecycle state store."""
 
     @abstractmethod
     def put_if_absent(self, fingerprint: str, metadata: dict[str, Any]) -> bool:
@@ -54,13 +62,63 @@ class StateStore(ABC):
     def get_last_alert_at(self, project_id: str) -> str | None:
         """Return ISO timestamp of the most recent alert for `project_id`, if any."""
 
+    @abstractmethod
+    def get_breach_state(self, breach_id: str) -> dict[str, Any] | None:
+        """Return persisted breach/notification lifecycle state for `breach_id`, if any."""
+
+    @abstractmethod
+    def begin_notification(
+        self,
+        breach_id: str,
+        project_id: str,
+        billing_period: str,
+        effective_tier: str,
+        severity: int,
+        alert_id: str,
+        now_iso: str,
+        context: dict[str, Any],
+        lease_seconds: int = 120,
+    ) -> dict[str, Any]:
+        """Atomically transition DETECTED -> PENDING if severity > highest_sent_severity or retryable."""
+
+    @abstractmethod
+    def mark_notification_failed(
+        self,
+        breach_id: str,
+        error: str,
+        now_iso: str,
+        delivered_channels: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Record delivery failure while keeping notification state PENDING and retryable."""
+
+    @abstractmethod
+    def mark_notification_sent(
+        self,
+        breach_id: str,
+        alert_id: str,
+        effective_tier: str,
+        severity: int,
+        now_iso: str,
+        context: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Atomically transition PENDING -> SENT and advance highest_sent_severity."""
+
+    @abstractmethod
+    def update_breach_context(
+        self,
+        breach_id: str,
+        context: dict[str, Any],
+        now_iso: str,
+    ) -> None:
+        """Update latest spend/drivers context without altering notification severity."""
+
 
 class Notifier(ABC):
     """Abstract alert delivery channel."""
 
     @abstractmethod
-    def send(self, alert: Alert) -> list[Any]:
-        """Deliver `alert` and return references/paths of emitted notifications."""
+    def send(self, alert: Alert, skip_channels: set[str] | None = None) -> list[Any]:
+        """Deliver `alert` (skipping already-delivered channels) and return references/paths."""
 
 
 class SummaryWriter(ABC):

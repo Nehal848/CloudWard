@@ -117,10 +117,17 @@ def main() -> int:
 
         r21 = check_handler({"as_of": "2026-11-21", "period": "auto", "base_dir": ROOT})
         by_21 = {p["project_id"]: p for p in r21["projects"]}
+        hpc_sum_files = list((ROOT / "outputs" / "summaries").glob("*research-hpc*.json"))
+        hpc_sum_ok = (
+            len(hpc_sum_files) == 1
+            and json.loads(hpc_sum_files[0].read_text(encoding="utf-8"))["top_drivers"][0]["service"]
+            == "Data Transfer"
+        )
         check(
-            "Alert-once step 4 (Nov 21): research-hpc Data Transfer #1, 1 alert",
-            r21["metrics"]["alerts_sent"] == 1
-            and by_21["research-hpc"]["top_drivers"][0]["service"] == "Data Transfer",
+            "Alert-once step 4 (Nov 21): research-hpc Data Transfer #1, 0 alerts, summary updated",
+            r21["metrics"]["alerts_sent"] == 0
+            and by_21["research-hpc"]["top_drivers"][0]["service"] == "Data Transfer"
+            and hpc_sum_ok,
         )
 
         r22 = check_handler({"as_of": "2026-11-22", "period": "auto", "base_dir": ROOT})

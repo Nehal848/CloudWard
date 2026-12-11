@@ -15,7 +15,7 @@ Or step-by-step:
    - `alerts_sent=0 suppressed=3`.
 3. **Nov 19 (Rising spend, same tier & #1 driver)**: `python scripts/run_check.py --as-of 2026-11-19 --period auto`
    - `alerts_sent=0 suppressed=3`.
-4. **Nov 21 (Driver shift)**: `python scripts/run_check.py --as-of 2026-11-21 --period auto`
-   - `research-hpc` #1 driver switches from `EC2` to `Data Transfer` while tier stays `WATCH`: `alerts_sent=1`.
+4. **Nov 21 (Driver shift, same tier)**: `python scripts/run_check.py --as-of 2026-11-21 --period auto`
+   - `research-hpc` #1 driver switches from `EC2` to `Data Transfer` while tier stays `WATCH`: `alerts_sent=0`, and its breach summary updates to `Data Transfer` without spamming a duplicate alert.
 5. **Nov 22 (Actual breach)**: `python scripts/run_check.py --as-of 2026-11-22 --period auto`
    - `lab-ml` crosses 100% actual spend -> `CRIT`: `alerts_sent=1`.

@@ -25,7 +25,7 @@ def main() -> int:
         ("Step 1: Nov 18 initial check", "2026-11-18"),
         ("Step 2: Nov 18 re-run (dedup)", "2026-11-18"),
         ("Step 3: Nov 19 rising spend (same tier & #1 driver)", "2026-11-19"),
-        ("Step 4: Nov 21 driver shift (EC2 -> Data Transfer)", "2026-11-21"),
+        ("Step 4: Nov 21 driver shift (EC2 -> Data Transfer, summary updates, no alert)", "2026-11-21"),
         ("Step 5: Nov 22 actual breach (lab-ml crosses 100%)", "2026-11-22"),
     ]
     for title, as_of in steps:

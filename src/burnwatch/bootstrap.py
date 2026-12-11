@@ -42,12 +42,16 @@ def build_container(base_dir: Path, backend: str | None = None) -> Container:
         from burnwatch.adapters.aws.sns_ses_notifier import SnsSesNotifier
         from burnwatch.adapters.aws.sqs_dlq import SqsDeadLetterQueue
 
+        include_cur_metadata = (
+            os.environ.get("ATHENA_INCLUDE_CUR_METADATA", "true").lower() not in ("0", "false", "no")
+        )
         return Container(
             backend="aws",
             usage_source=AthenaUsageSource(
                 os.environ["ATHENA_DATABASE"],
                 os.environ["ATHENA_TABLE"],
                 os.environ["ATHENA_OUTPUT_S3"],
+                include_cur_metadata=include_cur_metadata,
             ),
             rule_store=DynamoRuleStore(os.environ["RULES_TABLE"]),
             state_store=DynamoStateStore(os.environ["STATE_TABLE"]),

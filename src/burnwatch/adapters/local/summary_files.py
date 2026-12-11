@@ -26,7 +26,7 @@ class FileSummaryWriter(SummaryWriter):
             "as_of": alert.as_of,
             "spend": round(alert.spend, 2),
             "monthly_budget": round(alert.monthly_budget, 2),
-            "pct_used": round(alert.pct_used, 1),
+            "pct_used": round(alert.pct_used, 1) if alert.pct_used is not None else None,
             "forecast_spend": round(alert.forecast_spend, 2) if alert.forecast_spend is not None else None,
             "forecast_pct": round(alert.forecast_pct, 1) if alert.forecast_pct is not None else None,
             "forecast_method": forecast_method,
@@ -41,6 +41,7 @@ class FileSummaryWriter(SummaryWriter):
         drivers_md = "\n".join(
             f"- **{d.service}**: ${d.amount:.2f} ({d.share_pct:.1f}%)" for d in alert.top_drivers
         )
+        pct_md = f"{alert.pct_used:.1f}%" if alert.pct_used is not None else "N/A (zero budget)"
         forecast_md = (
             f"${alert.forecast_spend:.2f} ({alert.forecast_pct:.1f}%)"
             if alert.forecast_spend is not None and alert.forecast_pct is not None
@@ -50,7 +51,7 @@ class FileSummaryWriter(SummaryWriter):
             f"# Breach Summary: {alert.project_id} ({alert.display_tier})\n\n"
             f"- **Summary ID**: `{alert.alert_id}`\n"
             f"- **Billing Period**: {alert.billing_period} (as of {alert.as_of})\n"
-            f"- **Spend**: ${alert.spend:.2f} / ${alert.monthly_budget:.2f} ({alert.pct_used:.1f}%)\n"
+            f"- **Spend**: ${alert.spend:.2f} / ${alert.monthly_budget:.2f} ({pct_md})\n"
             f"- **Forecast**: {forecast_md} (`{forecast_method}`)\n"
             f"- **Trigger**: {alert.trigger}\n"
             f"- **Owner**: {alert.owner_name} ({alert.owner_email})\n"
