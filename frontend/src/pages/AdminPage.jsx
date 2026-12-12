@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { getBudgets, getProjects, runCheck, updateBudget } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { cardMotionProps } from '../utils/cardMotion';
-import { formatBudget, formatCurrency, tierBadgeClass } from '../utils/formatters';
+import { formatBudget, formatCurrency, formatTimestamp, tierBadgeClass } from '../utils/formatters';
 import {
   ADMIN_TIER_FILTERS,
   countActiveBreaches,
@@ -12,7 +12,7 @@ import {
 } from '../utils/projectMappers';
 
 export default function AdminPage() {
-  const { auth, runtimeMode, isFinOps, logout, switchLocalRole } = useAuth();
+  const { auth, isFinOps, logout } = useAuth();
   const activeToken = auth.token;
 
   const [apiConnected, setApiConnected] = useState(false);
@@ -21,6 +21,7 @@ export default function AdminPage() {
   const [asOf, setAsOf] = useState('');
   const [billingPeriod, setBillingPeriod] = useState('');
   const [projects, setProjects] = useState([]);
+  const [budgetHistory, setBudgetHistory] = useState([]);
   const [untaggedDrivers, setUntaggedDrivers] = useState([]);
   const [unassignedSpend, setUnassignedSpend] = useState(0);
   const [filterTier, setFilterTier] = useState('ALL');
@@ -83,6 +84,7 @@ export default function AdminPage() {
       );
 
       setProjects(mapped);
+      setBudgetHistory([...(budData.history || [])].reverse());
       setAsOf(projData.as_of || '');
       setBillingPeriod(projData.billing_period || '');
 
@@ -241,17 +243,6 @@ export default function AdminPage() {
             <button type="button" onClick={logout} className="btn-secondary button-sm">
               Sign out
             </button>
-          )}
-          {runtimeMode !== 'aws' && (
-            <select
-              aria-label="Local role token"
-              value={auth.role === 'FinOps' ? 'finops-token' : 'viewer-token'}
-              onChange={(e) => switchLocalRole(e.target.value === 'finops-token' ? 'FinOps' : 'Viewer')}
-              className="rounded-xl bg-card border border-line px-3 py-2 caption-4 font-mono text-navyDeep"
-            >
-              <option value="finops-token">FinOps (read &amp; write)</option>
-              <option value="viewer-token">Viewer (read only)</option>
-            </select>
           )}
           <input
             type="date"
@@ -650,6 +641,46 @@ export default function AdminPage() {
                 <div className="title-4 text-inkPrimary">{item.resource}</div>
                 <div className="caption-4 font-mono text-inkMuted">
                   {item.service} · {formatCurrency(item.cost)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="title-2 text-inkPrimary">Budget change history</h2>
+            <p className="body-6 text-inkSecondary">
+              Audit log of budget and threshold edits recorded by the rule store (who, when, old, new).
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-lg bg-inset border border-line caption-4 font-mono text-inkSecondary">
+            {budgetHistory.length} {budgetHistory.length === 1 ? 'change' : 'changes'}
+          </span>
+        </div>
+
+        {budgetHistory.length === 0 ? (
+          <p className="caption-2 text-inkMuted">No budget edits recorded yet.</p>
+        ) : (
+          <div className="space-y-2.5 font-mono caption-4">
+            {budgetHistory.map((h, idx) => (
+              <div key={`${h.project_id}-${h.when}-${idx}`} className="rounded-xl bg-inset border border-line p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="text-navyDeep font-semibold">
+                    {h.project_id} · updated by {h.who || 'unknown'}
+                  </div>
+                  <div className="caption-5 text-inkMuted">{formatTimestamp(h.when)}</div>
+                </div>
+                <div className="text-inkSecondary">
+                  Budget: <span className="text-inkMuted">{formatBudget(h.old?.monthly_budget)}</span> &rarr;{' '}
+                  <span className="text-navyDeep font-semibold">{formatBudget(h.new?.monthly_budget)}</span>
+                  {h.old?.owner_email !== h.new?.owner_email && (
+                    <span className="ml-2 text-inkMuted">
+                      ({h.old?.owner_email} &rarr; {h.new?.owner_email})
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
