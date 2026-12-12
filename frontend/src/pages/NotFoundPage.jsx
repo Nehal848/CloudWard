@@ -13,7 +13,7 @@ export default function NotFoundPage() {
       <div className="caption-3 font-mono text-cobalt uppercase tracking-wider">Error 404</div>
       <h1 className="heading-2 text-inkPrimary">Page not found</h1>
       <p className="body-3 text-inkSecondary">
-        The route you requested does not exist in Cloud Resource Cost Watch. Return to Overview to explore the architecture or run the live simulator.
+        The route you requested does not exist in CloudWard. Return to Overview to explore the architecture or open the Admin console.
       </p>
       <div className="pt-2">
         <Link to="/" className="inline-flex items-center gap-2 btn-primary button-md">

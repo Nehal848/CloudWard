@@ -153,3 +153,59 @@ def test_server_endpoints_and_role_checks(sample_workspace: Path) -> None:
     assert status == 200
     assert len(budgets_res["history"]) == 1
     assert budgets_res["history"][0]["who"] == "finops-admin"
+
+
+def test_spa_routing_and_static_asset_serving(sample_workspace: Path, tmp_path: Path, monkeypatch) -> None:
+    import burnwatch.app.server as srv
+
+    fake_dist = tmp_path / "dist"
+    (fake_dist / "assets").mkdir(parents=True)
+    (fake_dist / "index.html").write_text("<html><title>CloudWard SPA</title></html>", encoding="utf-8")
+    (fake_dist / "assets" / "app-test.js").write_text("console.log('ok');", encoding="utf-8")
+    (fake_dist / "assets" / "app-test.css").write_text("body { margin: 0; }", encoding="utf-8")
+    (fake_dist / "logo.svg").write_bytes(b"<svg></svg>")
+
+    monkeypatch.setattr(srv, "DIST_DIR", fake_dist)
+    handler_cls = make_handler(sample_workspace)
+
+    # SPA routes return index.html
+    for route in ("/", "/admin", "/simulator", "/architecture", "/docs", "/login", "/404", "/custom-client-route"):
+        status, ctype, html = _dispatch(handler_cls, "GET", route)
+        assert status == 200, route
+        assert "text/html" in ctype
+        assert "CloudWard SPA" in html
+
+    # Built assets (JS, CSS, SVG) serve with proper MIME types
+    status, ctype, body = _dispatch(handler_cls, "GET", "/assets/app-test.js")
+    assert status == 200
+    assert "application/javascript" in ctype
+    assert "console.log('ok')" in body
+
+    status, ctype, body = _dispatch(handler_cls, "GET", "/assets/app-test.css")
+    assert status == 200
+    assert "text/css" in ctype
+
+    status, ctype, _ = _dispatch(handler_cls, "GET", "/logo.svg")
+    assert status == 200
+    assert ctype == "image/svg+xml"
+
+    # Missing asset / missing config.json / unknown API must return 404 JSON, never SPA HTML
+    for missing in ("/assets/does-not-exist.js", "/config.json"):
+        status, _, payload = _dispatch(handler_cls, "GET", missing)
+        assert status == 404, missing
+        assert payload["error"] == "Not found"
+
+    status, _, api_err = _dispatch(handler_cls, "GET", "/api/does-not-exist", token="viewer-token")
+    assert status == 404
+    assert api_err["error"] == "Not found"
+
+    # Traversal attempt outside DIST_DIR never succeeds
+    status, _, _ = _dispatch(handler_cls, "GET", "/../../pyproject.toml")
+    assert status == 404
+
+    # Legacy vanilla route remains accessible during migration
+    status, ctype, legacy_html = _dispatch(handler_cls, "GET", "/legacy")
+    assert status == 200
+    assert "text/html" in ctype
+    assert "CloudWard" in legacy_html
+

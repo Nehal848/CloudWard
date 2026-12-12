@@ -111,7 +111,7 @@ export default function Navbar() {
                 <circle cx="12.2" cy="12.6" r="1.9" fill="#93C5FD" />
               </svg>
             </span>
-            <span className="title-3 font-semibold text-inkPrimary whitespace-nowrap">Cost Watch</span>
+            <span className="title-3 font-semibold text-inkPrimary whitespace-nowrap">CloudWard</span>
             {!auth.signedIn && (
               <span className="hidden xl:inline-flex items-center pl-2.5 ml-0.5 border-l border-line caption-4 text-inkMuted whitespace-nowrap">
                 AWS FinOps Monitor
@@ -249,7 +249,7 @@ export default function Navbar() {
               onClick={() => setDrawerOpen(false)}
               className="w-full inline-flex items-center justify-center btn-primary button-md"
             >
-              Sign in to Cost Watch
+              Sign in to CloudWard
             </Link>
           )}
         </div>

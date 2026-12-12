@@ -6,27 +6,27 @@ import { cardMotionProps } from '../utils/cardMotion';
 
 const PROBLEM_DATA = {
   day18: {
-    note: 'Day 18: lab_ml escalated to CRIT on $687 forecast. One alert sent to Priya Nair.',
+    note: 'Sample Day 18 scenario: lab-ml escalated to CRIT (forecast) on $687 projection. One alert sent to Maya Lin.',
     rows: [
-      { name: 'lab_ml', owner: 'priya.nair@lab.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT · Alert sent', badgeClass: 'bg-critBg border-critBorder text-critText', barColor: '#991B1B' },
-      { name: 'robotics_club', owner: 'arjun.mehta@lab.edu', spend: '$268 / $400', pct: 0.67, badge: 'WATCH', badgeClass: 'bg-warnBg border-warnBorder text-warnText', barColor: '#B45309' },
-      { name: 'nlp_team', owner: 'sara.lin@lab.edu', spend: '$194 / $600', pct: 0.323, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
-      { name: 'unassigned', owner: 'finops@lab.edu', spend: '$86', pct: 0.18, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
+      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT (forecast) · Alert sent', badgeClass: 'bg-critBg border-critBorder text-critText', barColor: '#991B1B' },
+      { name: 'research-hpc', owner: 'priya.nair@example.edu', spend: '$560 / $1000', pct: 0.56, badge: 'WATCH', badgeClass: 'bg-warnBg border-warnBorder text-warnText', barColor: '#B45309' },
+      { name: 'club-web', owner: 'devon.patel@example.edu', spend: '$68 / $200', pct: 0.34, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
+      { name: 'unassigned', owner: 'finops@example.edu', spend: '$48', pct: 0.14, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
     ],
   },
   day19: {
-    note: 'Day 19: lab_ml fingerprint unchanged (CRIT | EC2). DynamoDB conditional write suppressed repeat email.',
+    note: 'Sample Day 19 scenario: lab-ml remains at FORECAST_CRIT. State store suppressed repeat email while updating cost driver summaries.',
     rows: [
-      { name: 'lab_ml', owner: 'priya.nair@lab.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0B2259' },
-      { name: 'robotics_club', owner: 'arjun.mehta@lab.edu', spend: '$279 / $400', pct: 0.697, badge: 'WATCH · Deduplicated', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#B45309' },
-      { name: 'nlp_team', owner: 'sara.lin@lab.edu', spend: '$206 / $600', pct: 0.343, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
-      { name: 'unassigned', owner: 'finops@lab.edu', spend: '$91', pct: 0.19, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
+      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT (forecast) · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0B2259' },
+      { name: 'research-hpc', owner: 'priya.nair@example.edu', spend: '$592 / $1000', pct: 0.592, badge: 'WATCH · Deduplicated', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#B45309' },
+      { name: 'club-web', owner: 'devon.patel@example.edu', spend: '$72 / $200', pct: 0.36, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
+      { name: 'unassigned', owner: 'finops@example.edu', spend: '$51', pct: 0.15, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
     ],
   },
 };
 
 const TAGLINE_WORDS =
-  'One shared AWS bill hides every runaway cluster. Cost Watch names the project, ranks the driver, and alerts the owner once.'.split(' ');
+  'One shared AWS bill hides every runaway cluster. CloudWard names the project, ranks the driver, and alerts the owner once.'.split(' ');
 
 const HOW_IT_WORKS_BAND = [
   {
@@ -43,9 +43,9 @@ const HOW_IT_WORKS_BAND = [
   },
   {
     step: '03',
-    title: 'One Alert via SHA 256',
+    title: 'Severity-Gated SHA 256 Lifecycle',
     tag: 'DynamoDB + SES/SNS',
-    desc: 'Hashes project, period, tier, and top cost driver into DynamoDB with a conditional write so owners receive one clear alert with zero spam.',
+    desc: 'Separates breach identity from notification severity (DETECTED -> PENDING -> SENT) so cost-driver changes update summaries without alert spam.',
   },
 ];
 
@@ -54,9 +54,6 @@ export default function OverviewPage() {
   const [pulseCount, setPulseCount] = useState(0);
   const [probMode, setProbMode] = useState('day18');
   const [activeWords, setActiveWords] = useState(TAGLINE_WORDS.length);
-  const [email, setEmail] = useState('');
-  const [projects, setProjects] = useState('');
-  const [feedback, setFeedback] = useState({ text: '', isError: false });
   const taglineRef = useRef(null);
 
   useEffect(() => {
@@ -110,22 +107,6 @@ export default function OverviewPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  function handleChecklistSubmit(e) {
-    e.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setFeedback({ text: 'Enter a valid work email address to continue.', isError: true });
-      return;
-    }
-    if (!projects) {
-      setFeedback({ text: 'Select your approximate AWS project count.', isError: true });
-      return;
-    }
-    setFeedback({ text: `Deployment checklist sent to ${trimmed}.`, isError: false });
-    setEmail('');
-    setProjects('');
-  }
-
   const prob = PROBLEM_DATA[probMode];
 
   return (
@@ -143,7 +124,7 @@ export default function OverviewPage() {
             </h1>
 
             <p className="body-3 text-inkSecondary max-w-[680px] bg-ground/80 backdrop-blur-sm rounded-xl px-4 py-2">
-              Shared cloud accounts get one bill, and nobody sees which project is overspending until the month ends. Cost Watch checks spend per project every day, forecasts month end totals, and sends the owner one clear alert naming the exact cost driver.
+              Shared cloud accounts get one bill, and nobody sees which project is overspending until the month ends. CloudWard checks spend per project every day, forecasts month end totals, and sends the owner one clear alert naming the exact cost driver.
             </p>
 
             <div className="flex flex-col items-center gap-3 pt-2">
@@ -172,7 +153,7 @@ export default function OverviewPage() {
                     <path d="M42.34 138.34A8 8 0 0 1 40 132.69V40h92.69a8 8 0 0 1 5.65 2.34l99.32 99.32a8 8 0 0 1 0 11.31L153 237.66a8 8 0 0 1-11.31 0Z" />
                     <circle cx="84" cy="84" r="12" fill="#1D4ED8" stroke="none" />
                   </svg>
-                  <span>user:Project = lab_ml</span>
+                  <span>Sample illustration · user:Project = lab-ml</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-critBg border border-critBorder caption-3 font-mono text-critText">
                   <span className="w-2 h-2 rounded-full bg-critText" />
@@ -218,7 +199,7 @@ export default function OverviewPage() {
                   <rect x="32" y="56" width="192" height="144" rx="8" />
                   <polyline points="224 56 128 144 32 56" />
                 </svg>
-                <span>Alert routed once to <span className="font-mono text-navyDeep">priya.nair@lab.edu</span></span>
+                <span>Alert routed once to <span className="font-mono text-navyDeep">maya.lin@example.edu</span></span>
               </div>
 
               <button
@@ -257,7 +238,7 @@ export default function OverviewPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 title-3 text-inkPrimary">
-                    <span>Without Cost Watch: one opaque invoice</span>
+                    <span>Without CloudWard: one opaque invoice</span>
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-critBg border border-critBorder caption-4 font-mono text-critText">
                     Month end surprise
@@ -299,7 +280,7 @@ export default function OverviewPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 title-3 text-inkPrimary">
-                    <span>With Cost Watch: daily per project attribution</span>
+                    <span>With CloudWard: daily per project attribution</span>
                   </span>
 
                   <div role="tablist" aria-label="Daily attribution check mode" className="inline-flex items-center gap-1 bg-inset border border-line rounded-lg p-1">
@@ -383,7 +364,7 @@ export default function OverviewPage() {
       <section id="how-it-works" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-10">
           <div className="max-w-[680px] space-y-3">
-            <div className="caption-3 text-cobalt uppercase tracking-wider">How Cost Watch works</div>
+            <div className="caption-3 text-cobalt uppercase tracking-wider">How CloudWard works</div>
             <h2 className="heading-3 text-inkPrimary">Three automated stages from billing export to owner alert</h2>
             <p className="body-3 text-inkSecondary">
               Built as a lightweight serverless pipeline that runs every morning across your shared AWS account without idle servers or noisy repeat emails.
@@ -416,14 +397,14 @@ export default function OverviewPage() {
         <div className="max-w-6xl mx-auto space-y-8">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">Explore the platform</div>
-            <h2 className="heading-3 text-inkPrimary">Inspect every layer of Cloud Resource Cost Watch</h2>
+            <h2 className="heading-3 text-inkPrimary">Inspect every layer of CloudWard</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
               { to: '/architecture', title: 'Architecture', desc: 'Explore all 9 serverless AWS steps, engineering pillars, and monthly cost breakdown.', cta: 'View pipeline' },
-              { to: '/simulator', title: 'Live simulator', desc: 'Replay the lab_ml breach story, compute real SHA 256 fingerprints, and test deduplication.', cta: 'Launch workbench' },
-              { to: '/admin', title: 'Admin console', desc: 'Manage DynamoDB project budgets, thresholds, and triage untagged AWS spend.', cta: 'Open console' },
+              { to: '/simulator', title: 'Live simulator', desc: 'Replay the lab-ml breach story, compute real SHA 256 fingerprints, and test severity deduplication.', cta: 'Launch workbench' },
+              { to: '/admin', title: 'Admin console', desc: 'Manage live project budgets, thresholds, and inspect unassigned AWS spend.', cta: 'Open console' },
               { to: '/docs', title: 'Docs and FAQ', desc: 'Track the interactive deployment checklist and read answers to 8 common questions.', cta: 'Read docs' },
             ].map((card) => (
               <Link
@@ -461,43 +442,22 @@ export default function OverviewPage() {
             </div>
 
             <div className="lg:col-span-7 bg-card border border-line rounded-2xl p-6 space-y-4">
-              <h3 className="title-2 text-inkPrimary">Get the deployment checklist</h3>
-              <form onSubmit={handleChecklistSubmit} noValidate className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="ov-email" className="block caption-3 text-inkPrimary mb-1">Work email</label>
-                    <input
-                      id="ov-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="priya.nair@lab.edu"
-                      className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ov-projects" className="block caption-3 text-inkPrimary mb-1">Shared AWS projects</label>
-                    <select
-                      id="ov-projects"
-                      value={projects}
-                      onChange={(e) => setProjects(e.target.value)}
-                      className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 text-inkPrimary focus-visible:outline-2 focus-visible:outline-cobalt"
-                    >
-                      <option value="">Select project count</option>
-                      <option value="1 to 15">1 to 15 projects</option>
-                      <option value="16 to 50">16 to 50 projects</option>
-                      <option value="51 to 150">51 to 150 projects</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button type="submit" className="btn-primary button-sm">Get the deployment checklist</button>
-                  <span className="caption-5 text-inkMuted">Self hosted in your AWS account</span>
-                </div>
-                <p role="status" aria-live="polite" className={`caption-2 min-h-[20px] ${feedback.isError ? 'text-critText' : 'text-calmText'}`}>
-                  {feedback.text}
-                </p>
-              </form>
+              <h3 className="title-2 text-inkPrimary">Deploy CloudWard locally or on AWS</h3>
+              <p className="body-6 text-inkSecondary">
+                Follow the 5-step AWS SAM setup guide and interactive checklist in Docs, or open the Admin console to inspect live budgets from your local server.
+              </p>
+              <div className="rounded-lg bg-inset border border-line p-3 font-mono caption-4 text-navyDeep space-y-1">
+                <div>Local: python scripts/serve.py --port 8080</div>
+                <div>AWS: sam build -t deploy/template.yaml &amp;&amp; sam deploy --guided</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link to={auth.signedIn ? '/docs' : '/login'} className="btn-primary button-sm">
+                  {auth.signedIn ? 'Open deployment docs' : 'Sign in to view docs'}
+                </Link>
+                <Link to={auth.signedIn ? '/admin' : '/login'} className="btn-secondary button-sm">
+                  {auth.signedIn ? 'Open Admin console' : 'Open console'}
+                </Link>
+              </div>
             </div>
           </div>
         </div>

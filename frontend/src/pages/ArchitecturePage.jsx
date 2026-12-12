@@ -55,9 +55,12 @@ export default function ArchitecturePage() {
           <span>/</span>
           <span className="text-cobalt">Architecture</span>
         </nav>
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-inset border border-line caption-4 font-mono text-navyMid">
+          <span>Static Architecture Walkthrough · Client Visualization (no backend calls)</span>
+        </div>
         <h1 className="heading-2 text-inkPrimary">Nine step serverless AWS pipeline</h1>
         <p className="body-3 text-inkSecondary">
-          Every morning, EventBridge Scheduler triggers a read only Lambda check over daily S3 Parquet billing files, computes forecasts, ranks drivers, and deduplicates alerts in DynamoDB.
+          Every morning, EventBridge Scheduler triggers a read only Lambda check over daily S3 Parquet billing files, computes forecasts, ranks drivers, and tracks retryable alert states in DynamoDB.
         </p>
       </header>
 
@@ -91,7 +94,7 @@ export default function ArchitecturePage() {
             onClick={handleRunCheck}
             className="btn-primary button-sm inline-flex items-center gap-2"
           >
-            <span>{isRunning ? 'Running daily check...' : 'Run daily check'}</span>
+            <span>{isRunning ? 'Stepping through diagram...' : 'Animate pipeline flow'}</span>
           </button>
         </div>
 

@@ -6,14 +6,14 @@ const MODAL_CONTENT = {
   privacy: {
     title: 'Privacy policy',
     paragraphs: [
-      'Cloud Resource Cost Watch runs entirely inside your own AWS account. Cost and Usage Report Parquet files remain in your KMS encrypted S3 bucket and never leave your environment.',
-      'Email addresses entered in forms on this page are used solely to deliver the deployment checklist.',
+      'CloudWard runs entirely inside your own AWS account or local workspace. Cost and Usage Report Parquet files remain in your KMS encrypted S3 bucket and never leave your environment.',
+      'Local demo tokens remain scoped to your browser session and are separated from production Amazon Cognito authentication.',
     ],
   },
   terms: {
     title: 'Terms of use',
     paragraphs: [
-      'The Cloud Resource Cost Watch architecture and setup checklist are provided for self hosted deployment in your AWS account. You retain full ownership of IAM roles, KMS keys, and budget rules.',
+      'The CloudWard architecture and deployment templates are provided for self hosted execution in your AWS account. You retain full ownership of IAM roles, KMS keys, and budget rules.',
     ],
   },
 };
@@ -37,7 +37,7 @@ export default function Footer() {
       <footer className="py-12 px-4 sm:px-6 bg-card border-t border-line mt-auto">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-1">
-            <div className="title-4 text-inkPrimary">Cloud Resource Cost Watch</div>
+            <div className="title-4 text-inkPrimary">CloudWard</div>
             <p className="caption-2 text-inkMuted">
               Daily AWS spend clarity and SHA 256 deduplicated alerts for shared accounts.
             </p>

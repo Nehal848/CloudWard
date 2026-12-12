@@ -1,6 +1,13 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import {
+  isJwtExpired,
+  loadRuntimeConfig,
+  parseJwtGroups,
+  parseJwtPayload,
+} from '../api/client';
 
-const STORAGE_KEY = 'burnwatch_auth';
+const STORAGE_KEY = 'cloudward_auth';
+const LEGACY_STORAGE_KEY = 'burnwatch_auth';
 
 const ROLE_TOKENS = {
   FinOps: 'finops-token',
@@ -9,51 +16,100 @@ const ROLE_TOKENS = {
 
 const DEFAULT_AUTH = {
   signedIn: false,
-  email: 'finops.lead@campuslab.edu',
-  role: 'FinOps',
-  token: 'finops-token',
+  email: '',
+  role: 'Viewer',
+  token: '',
+  mode: 'local',
 };
 
 const AuthContext = createContext(null);
 
-export function AuthProvider({ children }) {
-  const [auth, setAuth] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_AUTH;
-    } catch {
+function readInitialAuth() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!saved) return DEFAULT_AUTH;
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object' || !parsed.signedIn || !parsed.token) {
       return DEFAULT_AUTH;
     }
-  });
-
-  function login({ email, role }) {
-    const cleanRole = role === 'Viewer' ? 'Viewer' : 'FinOps';
-    const next = {
+    return {
       signedIn: true,
-      email: email.trim(),
-      role: cleanRole,
-      token: ROLE_TOKENS[cleanRole],
+      email: String(parsed.email || ''),
+      role: parsed.role === 'FinOps' ? 'FinOps' : 'Viewer',
+      token: String(parsed.token),
+      mode: parsed.mode === 'aws' ? 'aws' : 'local',
     };
+  } catch {
+    return DEFAULT_AUTH;
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [auth, setAuth] = useState(readInitialAuth);
+  const [runtimeMode, setRuntimeMode] = useState('local');
+
+  useEffect(() => {
+    let active = true;
+    loadRuntimeConfig().then((cfg) => {
+      if (active) setRuntimeMode(cfg.mode === 'aws' ? 'aws' : 'local');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function persist(next) {
     setAuth(next);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      if (next.signedIn) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
+  }
+
+  function login({ email, role, jwtToken = '' }) {
+    const cleanJwt = String(jwtToken || '').trim();
+    if (cleanJwt) {
+      if (isJwtExpired(cleanJwt)) {
+        throw new Error('The Cognito JWT token is expired.');
+      }
+      const payload = parseJwtPayload(cleanJwt);
+      if (!payload) {
+        throw new Error('Invalid Cognito JWT format.');
+      }
+      const groups = parseJwtGroups(cleanJwt);
+      const derivedRole = groups.includes('FinOps') ? 'FinOps' : 'Viewer';
+      persist({
+        signedIn: true,
+        email: String(payload.email || payload.username || email || 'cognito-user').trim(),
+        role: derivedRole,
+        token: cleanJwt,
+        mode: 'aws',
+      });
+      return;
+    }
+
+    const cleanRole = role === 'FinOps' ? 'FinOps' : 'Viewer';
+    persist({
+      signedIn: true,
+      email: String(email || '').trim(),
+      role: cleanRole,
+      token: ROLE_TOKENS[cleanRole],
+      mode: 'local',
+    });
   }
 
   function logout() {
-    const next = { ...DEFAULT_AUTH, signedIn: false };
-    setAuth(next);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
+    persist(DEFAULT_AUTH);
   }
 
   return (
-    <AuthContext.Provider value={{ auth, login, logout }}>
+    <AuthContext.Provider value={{ auth, runtimeMode, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

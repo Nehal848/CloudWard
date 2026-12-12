@@ -22,11 +22,20 @@ async function sha256Hex(message) {
   return (h >>> 0).toString(16).padStart(8, '0').repeat(8);
 }
 
+const TIER_RANK = {
+  OK: 0,
+  WATCH: 1,
+  WARN: 2,
+  FORECAST_CRIT: 3,
+  CRIT: 4,
+};
+
 const TIER_STYLES = {
   CRIT: 'bg-critBg border-critBorder text-critText',
+  FORECAST_CRIT: 'bg-critBg border-critBorder text-critText',
   WARN: 'bg-warnBg border-warnBorder text-warnText',
   WATCH: 'bg-watchBg border-watchBorder text-watchText',
-  CALM: 'bg-calmBg border-calmBorder text-calmText',
+  OK: 'bg-calmBg border-calmBorder text-calmText',
 };
 
 export default function SimulatorPage() {
@@ -40,30 +49,38 @@ export default function SimulatorPage() {
   const [hash, setHash] = useState('Computing SHA 256...');
   const [copyStatus, setCopyStatus] = useState('');
   const [loading, setLoading] = useState(false);
-  const [emailStatus, setEmailStatus] = useState('Ready to evaluate');
+  const [emailStatus, setEmailStatus] = useState('Ready to evaluate (local simulation)');
   const [emailSentBadge, setEmailSentBadge] = useState(null);
-  const [storedKeys, setStoredKeys] = useState(() => new Set());
+  // Maps breach identity SHA-256 -> highest notified severity rank (Phase 1 contract)
+  const [storedStates, setStoredStates] = useState(() => ({}));
   const [ledger, setLedger] = useState([]);
 
   const state = useMemo(() => {
     const usedPct = Math.round((totalSpend / budget) * 100);
-    const forecast = Math.round((totalSpend / day) * 30);
-    const forecastPct = Math.round((forecast / budget) * 100);
-    const tier =
-      forecastPct >= 100 || usedPct >= 100
-        ? 'CRIT'
-        : usedPct >= 80
-        ? 'WARN'
-        : usedPct >= 50
-        ? 'WATCH'
-        : 'CALM';
+    const forecast = day >= 3 ? Math.round((totalSpend / day) * 30) : null;
+    const forecastPct = forecast !== null ? Math.round((forecast / budget) * 100) : null;
+    const actualTier =
+      usedPct >= 100 ? 'CRIT' : usedPct >= 80 ? 'WARN' : usedPct >= 50 ? 'WATCH' : 'OK';
+    const effectiveTier =
+      actualTier !== 'CRIT' && forecastPct !== null && forecastPct >= 100
+        ? 'FORECAST_CRIT'
+        : actualTier;
     const ranked = [
       { name: 'EC2', cost: ec2 },
       { name: 'RDS', cost: rds },
       { name: 'S3', cost: s3 },
     ].sort((a, b) => b.cost - a.cost);
-    const fpInput = `lab_ml|2026_12|${tier}|${ranked[0].name}`;
-    return { usedPct, forecast, forecastPct, tier, ranked, topDriver: ranked[0].name, fpInput };
+    const breachKind = effectiveTier === 'FORECAST_CRIT' ? 'forecast' : 'actual';
+    const fpInput = `lab-ml|2026-11|${breachKind}`;
+    return {
+      usedPct,
+      forecast: forecast ?? totalSpend,
+      forecastPct: forecastPct ?? usedPct,
+      tier: effectiveTier,
+      ranked,
+      topDriver: ranked[0].name,
+      fpInput,
+    };
   }, [budget, day, ec2, rds, s3, totalSpend]);
 
   useEffect(() => {
@@ -116,21 +133,27 @@ export default function SimulatorPage() {
 
     setTimeout(() => {
       setLoading(false);
-      const isDuplicate = storedKeys.has(digest);
-      if (!isDuplicate) {
-        setStoredKeys((prev) => new Set(prev).add(digest));
-        setEmailStatus('Alert sent via SES');
+      const prevRank = storedStates[digest] ?? 0;
+      const curRank = TIER_RANK[target.tier] ?? 0;
+      const shouldNotify = curRank > 0 && curRank > prevRank;
+      if (shouldNotify) {
+        setStoredStates((prev) => ({ ...prev, [digest]: curRank }));
+        setEmailStatus('Simulated alert preview generated (SENT in lifecycle)');
         setEmailSentBadge(true);
       } else {
-        setEmailStatus('Suppressed duplicate');
+        setEmailStatus(
+          curRank === 0
+            ? 'OK tier — no breach notification needed'
+            : 'Suppressed — highest notified tier already recorded (summary updated)'
+        );
         setEmailSentBadge(false);
       }
       const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       setLedger((prev) => [
-        { time: now, hash: digest, tier: target.tier, topDriver: target.topDriver, sent: !isDuplicate },
+        { time: now, hash: digest, tier: target.tier, topDriver: target.topDriver, sent: shouldNotify },
         ...prev,
       ]);
-    }, 300);
+    }, 250);
   }
 
   function runScenario(b, d, e, r, s, tot) {
@@ -142,15 +165,18 @@ export default function SimulatorPage() {
     setTotalSpend(tot);
 
     const usedPct = Math.round((tot / b) * 100);
-    const fc = Math.round((tot / d) * 30);
-    const fcPct = Math.round((fc / b) * 100);
-    const tier = fcPct >= 100 || usedPct >= 100 ? 'CRIT' : usedPct >= 80 ? 'WARN' : usedPct >= 50 ? 'WATCH' : 'CALM';
+    const fc = d >= 3 ? Math.round((tot / d) * 30) : null;
+    const fcPct = fc !== null ? Math.round((fc / b) * 100) : null;
+    const actualTier = usedPct >= 100 ? 'CRIT' : usedPct >= 80 ? 'WARN' : usedPct >= 50 ? 'WATCH' : 'OK';
+    const effectiveTier =
+      actualTier !== 'CRIT' && fcPct !== null && fcPct >= 100 ? 'FORECAST_CRIT' : actualTier;
     const topDriver = [
       { name: 'EC2', cost: e },
       { name: 'RDS', cost: r },
       { name: 'S3', cost: s },
     ].sort((x, y) => y.cost - x.cost)[0].name;
-    executeCheck({ fpInput: `lab_ml|2026_12|${tier}|${topDriver}`, tier, topDriver });
+    const breachKind = effectiveTier === 'FORECAST_CRIT' ? 'forecast' : 'actual';
+    executeCheck({ fpInput: `lab-ml|2026-11|${breachKind}`, tier: effectiveTier, topDriver });
   }
 
   async function copyHash() {
@@ -171,9 +197,12 @@ export default function SimulatorPage() {
           <span>/</span>
           <span className="text-cobalt">Live simulator</span>
         </nav>
-        <h1 className="heading-2 text-inkPrimary">lab_ml breach and SHA 256 simulator</h1>
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-inset border border-line caption-4 font-mono text-navyMid">
+          <span>Offline Client Simulation · Runs in browser only (no API/SES calls)</span>
+        </div>
+        <h1 className="heading-2 text-inkPrimary">lab-ml breach &amp; SHA 256 simulator</h1>
         <p className="body-3 text-inkSecondary">
-          Adjust spend sliders or replay the 3 day sequence below to compute a real Web Crypto SHA 256 fingerprint and test DynamoDB conditional write deduplication.
+          Adjust spend sliders or replay the 3-day sequence below to see CloudWard&apos;s driver-independent breach identity and severity-gated deduplication (notice Day 20&apos;s driver shift suppresses duplicate alert spam while Day 20&apos;s escalation or forecast vs actual distinction is tracked).
         </p>
       </header>
 
@@ -185,7 +214,7 @@ export default function SimulatorPage() {
           Day 19 Dedup Blocked
         </button>
         <button type="button" onClick={() => runScenario(500, 20, 172, 248, 38, 495)} className="btn-secondary button-sm">
-          Day 20 RDS Spike
+          Day 20 RDS Shift (Same Severity)
         </button>
       </div>
 
@@ -246,9 +275,9 @@ export default function SimulatorPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setStoredKeys(new Set());
+                  setStoredStates({});
                   setLedger([]);
-                  setEmailStatus('Ready to evaluate');
+                  setEmailStatus('Ready to evaluate (local simulation)');
                   setEmailSentBadge(null);
                 }}
                 className="btn-secondary button-md"
@@ -341,7 +370,7 @@ export default function SimulatorPage() {
           ) : (
             <article {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
-                <span className="title-4 text-inkPrimary">SES owner email preview</span>
+                <span className="title-4 text-inkPrimary">Simulated notification preview (no email sent)</span>
                 <span
                   className={`px-2.5 py-0.5 rounded-lg border caption-4 font-mono ${
                     emailSentBadge === true
@@ -355,8 +384,8 @@ export default function SimulatorPage() {
                 </span>
               </div>
               <div className="space-y-1 font-mono caption-4">
-                <div><span className="text-inkMuted">To:</span> <span className="text-navyDeep">priya.nair@lab.edu</span></div>
-                <div><span className="text-inkMuted">Subject:</span> <span className="text-navyDeep">[{state.tier}] lab_ml forecast at {state.forecastPct}% of ${budget} budget</span></div>
+                <div><span className="text-inkMuted">To:</span> <span className="text-navyDeep">maya.lin@example.edu</span></div>
+                <div><span className="text-inkMuted">Subject:</span> <span className="text-navyDeep">[{state.tier}] lab-ml forecast at {state.forecastPct}% of ${budget} budget</span></div>
               </div>
               <div className="rounded-lg bg-subtle border border-line p-3 space-y-1 body-6 text-inkSecondary">
                 <p>Day {day} spend reached ${totalSpend} ({state.usedPct}% of ${budget}). Extrapolated month end total is ${state.forecast} ({state.forecastPct}%), assigning tier {state.tier}.</p>
