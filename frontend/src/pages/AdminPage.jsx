@@ -19,9 +19,8 @@ function mapApiTier(effectiveTier) {
 }
 
 export default function AdminPage() {
-  const { auth, runtimeMode, logout } = useAuth();
-  const [localRoleToken, setLocalRoleToken] = useState(auth.token || 'viewer-token');
-  const activeToken = runtimeMode === 'aws' ? auth.token : localRoleToken;
+  const { auth, runtimeMode, isFinOps, logout, switchLocalRole } = useAuth();
+  const activeToken = auth.token;
 
   const [apiConnected, setApiConnected] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -46,19 +45,10 @@ export default function AdminPage() {
   const [saving, setSaving] = useState(false);
   const [runningCheck, setRunningCheck] = useState(false);
 
-  const isFinOps =
-    runtimeMode === 'aws' ? auth.role === 'FinOps' : activeToken === 'finops-token';
-
   const showBanner = useCallback((text, isError = false) => {
     setBanner({ text, isError });
     setTimeout(() => setBanner({ text: '', isError: false }), 4500);
   }, []);
-
-  useEffect(() => {
-    if (auth.token) {
-      setLocalRoleToken(auth.token);
-    }
-  }, [auth.token]);
 
   const fetchLive = useCallback(async () => {
     setLoading(true);
@@ -270,8 +260,8 @@ export default function AdminPage() {
           {runtimeMode !== 'aws' && (
             <select
               aria-label="Local role token"
-              value={localRoleToken}
-              onChange={(e) => setLocalRoleToken(e.target.value)}
+              value={auth.role === 'FinOps' ? 'finops-token' : 'viewer-token'}
+              onChange={(e) => switchLocalRole(e.target.value === 'finops-token' ? 'FinOps' : 'Viewer')}
               className="rounded-xl bg-card border border-line px-3 py-2 caption-4 font-mono text-navyDeep"
             >
               <option value="finops-token">FinOps (read &amp; write)</option>

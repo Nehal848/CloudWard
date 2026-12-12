@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getAlerts, getAnomalies, getProjects, getRecommendations } from '../api/client';
 import OrbitalVortexCanvas from '../components/OrbitalVortexCanvas';
+import { ApiErrorBanner } from '../components/StatusFeedback';
 import { useAuth } from '../context/AuthContext';
 import { cardMotionProps } from '../utils/cardMotion';
+import { formatCurrency, formatPct, tierBadgeClass } from '../utils/formatters';
 
 const PROBLEM_DATA = {
   day18: {
@@ -55,6 +58,58 @@ export default function OverviewPage() {
   const [probMode, setProbMode] = useState('day18');
   const [activeWords, setActiveWords] = useState(TAGLINE_WORDS.length);
   const taglineRef = useRef(null);
+
+  const [liveSummary, setLiveSummary] = useState(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState(null);
+  const summarySeqRef = useRef(0);
+
+  const loadLiveSummary = useCallback(async (signal) => {
+    if (!auth.signedIn || !auth.token) {
+      setLiveSummary(null);
+      setLiveError(null);
+      return;
+    }
+    const seq = ++summarySeqRef.current;
+    setLiveLoading(true);
+    try {
+      const [projRes, alertRes, anomRes, recRes] = await Promise.all([
+        getProjects(auth.token, { signal }),
+        getAlerts(auth.token, { signal }),
+        getAnomalies(auth.token, { signal }),
+        getRecommendations(auth.token, { signal }),
+      ]);
+      if (seq !== summarySeqRef.current) return;
+      const openRecs = (recRes.recommendations || []).filter((r) => r.status === 'OPEN').length;
+      const breaching = (projRes.projects || []).filter(
+        (p) => p.effective_tier === 'CRIT' || p.effective_tier === 'FORECAST_CRIT' || p.effective_tier === 'WARN'
+      ).length;
+      setLiveSummary({
+        asOf: projRes.as_of,
+        period: projRes.billing_period,
+        projectCount: (projRes.projects || []).length,
+        breachingCount: breaching,
+        totalSpend: projRes.allocation?.total_spend ?? null,
+        tagCoveragePct: projRes.allocation?.tag_coverage_pct ?? null,
+        freshnessStatus: projRes.freshness?.status || 'UNKNOWN',
+        alertsCount: (alertRes.alerts || []).length,
+        anomaliesCount: (anomRes.current?.anomalies || []).length,
+        openRecsCount: openRecs,
+      });
+      setLiveError(null);
+    } catch (err) {
+      if (err?.isAborted || seq !== summarySeqRef.current) return;
+      setLiveError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
+    } finally {
+      if (seq === summarySeqRef.current) setLiveLoading(false);
+    }
+  }, [auth.signedIn, auth.token]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadLiveSummary(controller.signal);
+    return () => controller.abort();
+  }, [loadLiveSummary]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -127,19 +182,74 @@ export default function OverviewPage() {
               Shared cloud accounts get one bill, and nobody sees which project is overspending until the month ends. CloudWard checks spend per project every day, forecasts month end totals, and sends the owner one clear alert naming the exact cost driver.
             </p>
 
-            <div className="flex flex-col items-center gap-3 pt-2">
-              <Link to={auth.signedIn ? '/simulator' : '/login'} className="inline-flex items-center gap-2 btn-primary button-md">
-                <span>{auth.signedIn ? 'Open live simulator' : 'Sign in to explore'}</span>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link to={auth.signedIn ? '/admin' : '/login'} className="inline-flex items-center gap-2 btn-primary button-md">
+                <span>{auth.signedIn ? 'Open Budget Console' : 'Sign in to explore'}</span>
                 <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" strokeWidth="20" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="40" y1="128" x2="216" y2="128" />
                   <polyline points="144 56 216 128 144 200" />
                 </svg>
               </Link>
-              <p className="caption-2 text-inkMuted bg-ground/80 backdrop-blur-sm px-3 py-1 rounded-lg">
+              {auth.signedIn && (
+                <Link to="/finops" className="btn-secondary button-md">
+                  FinOps Insights
+                </Link>
+              )}
+              <p className="w-full caption-2 text-inkMuted bg-ground/80 backdrop-blur-sm px-3 py-1 rounded-lg">
                 Built for shared AWS accounts · About $1 to $3 per month for 50 projects
               </p>
             </div>
           </div>
+
+          {auth.signedIn && (
+            <section className="mt-10 max-w-5xl mx-auto space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="title-2 text-inkPrimary">Live workspace pulse</h2>
+                <button
+                  type="button"
+                  onClick={() => loadLiveSummary()}
+                  disabled={liveLoading}
+                  className="btn-secondary button-xsm"
+                >
+                  {liveLoading ? 'Refreshing...' : 'Refresh pulse'}
+                </button>
+              </div>
+              <ApiErrorBanner error={liveError} onRetry={() => loadLiveSummary()} />
+              {liveLoading && !liveSummary ? (
+                <div className="bg-card/95 border border-line rounded-2xl p-6 caption-2 font-mono text-inkMuted">
+                  Loading live project, alert, FinOps, and intelligence summary...
+                </div>
+              ) : liveSummary ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+                  <Link to="/admin" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Monitored Spend ({liveSummary.period})</div>
+                    <div className="heading-4 text-navyDeep">{formatCurrency(liveSummary.totalSpend)}</div>
+                    <div className="caption-5 text-inkSecondary">{liveSummary.projectCount} projects · {liveSummary.breachingCount} breaching &rarr;</div>
+                  </Link>
+                  <Link to="/alerts" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Recorded Alerts</div>
+                    <div className="heading-4 text-critText">{liveSummary.alertsCount}</div>
+                    <div className="caption-5 text-inkSecondary">Inspect alert outbox &amp; summaries &rarr;</div>
+                  </Link>
+                  <Link to="/finops" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Tag Coverage &amp; Freshness</div>
+                    <div className="heading-4 text-navyBright">{formatPct(liveSummary.tagCoveragePct)}</div>
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(liveSummary.freshnessStatus)}`}>
+                        {liveSummary.freshnessStatus}
+                      </span>
+                      <span className="caption-5 text-inkSecondary">FinOps &rarr;</span>
+                    </div>
+                  </Link>
+                  <Link to="/intelligence" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Cost Intelligence</div>
+                    <div className="heading-4 text-navyDeep">{liveSummary.anomaliesCount} anom · {liveSummary.openRecsCount} open</div>
+                    <div className="caption-5 text-inkSecondary">Anomalies &amp; recommendations &rarr;</div>
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+          )}
 
           {/* Floating White lab_ml Live Alert Preview Card */}
           <div
@@ -400,12 +510,14 @@ export default function OverviewPage() {
             <h2 className="heading-3 text-inkPrimary">Inspect every layer of CloudWard</h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[
+              { to: '/admin', title: 'Budget management', desc: 'Configure project budgets, thresholds, and run live spend evaluations.', cta: 'Open Budgets' },
+              { to: '/alerts', title: 'Alerts & summaries', desc: 'Inspect deduplicated outbox alerts, triggers, and breach summary snapshots.', cta: 'Open Alerts' },
+              { to: '/finops', title: 'FinOps insights', desc: 'Review tag coverage, data freshness, MTD trends, forecast maturity, and accounts.', cta: 'Open FinOps' },
+              { to: '/intelligence', title: 'Cost intelligence', desc: 'Explore statistical cost anomalies, forecast backtests, and FinOps recommendations.', cta: 'Open Intelligence' },
               { to: '/architecture', title: 'Architecture', desc: 'Explore all 9 serverless AWS steps, engineering pillars, and monthly cost breakdown.', cta: 'View pipeline' },
-              { to: '/simulator', title: 'Live simulator', desc: 'Replay the lab-ml breach story, compute real SHA 256 fingerprints, and test severity deduplication.', cta: 'Launch workbench' },
-              { to: '/admin', title: 'Admin console', desc: 'Manage live project budgets, thresholds, and inspect unassigned AWS spend.', cta: 'Open console' },
-              { to: '/docs', title: 'Docs and FAQ', desc: 'Track the interactive deployment checklist and read answers to 8 common questions.', cta: 'Read docs' },
+              { to: '/docs', title: 'Docs and FAQ', desc: 'Track the deployment checklist and review Phase 1–4 architecture answers.', cta: 'Read docs' },
             ].map((card) => (
               <Link
                 key={card.to}

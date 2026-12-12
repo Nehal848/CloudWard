@@ -22,6 +22,10 @@ export class ApiError extends Error {
   get isNetworkError() {
     return this.status === 0 && (this.code === 'NETWORK_ERROR' || this.code === 'TIMEOUT');
   }
+
+  get isAborted() {
+    return this.code === 'ABORTED';
+  }
 }
 
 let cachedConfig = null;
@@ -108,6 +112,7 @@ async function apiRequest(
     requireAuth = true,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     baseUrl = undefined,
+    signal = undefined,
   } = {}
 ) {
   const cleanToken = String(token || '').trim();
@@ -136,7 +141,18 @@ async function apiRequest(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      throw new ApiError('Request cancelled.', { code: 'ABORTED' });
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
   let res;
   try {
@@ -148,10 +164,13 @@ async function apiRequest(
     });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new ApiError(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`, {
-        status: 0,
-        code: 'TIMEOUT',
-      });
+      if (timedOut) {
+        throw new ApiError(`Request timed out after ${Math.round(timeoutMs / 1000)}s.`, {
+          status: 0,
+          code: 'TIMEOUT',
+        });
+      }
+      throw new ApiError('Request cancelled.', { status: 0, code: 'ABORTED' });
     }
     throw new ApiError(
       'Unable to reach the CloudWard API server. Verify python scripts/serve.py is running.',
@@ -159,6 +178,9 @@ async function apiRequest(
     );
   } finally {
     clearTimeout(timer);
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
   }
 
   const rawText = await res.text();
@@ -258,7 +280,6 @@ export async function runCheck(token, asOf, options = {}) {
   return obj;
 }
 
-// Phase 2 integration surface (backend endpoints verified in Phase 1 audit)
 export async function getAlerts(token, options = {}) {
   const data = await apiRequest('/api/alerts', { ...options, token });
   return assertArrayField(data, 'alerts', 'alerts');
@@ -269,12 +290,30 @@ export async function getSummary(token, alertId, options = {}) {
     ...options,
     token,
   });
-  return assertObject(data, 'summary');
+  const obj = assertObject(data, 'summary');
+  if (!obj.id || !obj.project_id) {
+    throw new ApiError('Invalid summary response: missing identifier fields.', {
+      code: 'INVALID_RESPONSE',
+      details: obj,
+    });
+  }
+  return obj;
 }
 
 export async function getAnomalies(token, options = {}) {
   const data = await apiRequest('/api/anomalies', { ...options, token });
-  return assertObject(data, 'anomalies');
+  const obj = assertObject(data, 'anomalies');
+  assertObject(obj.current ?? {}, 'anomalies.current');
+  if (obj.history !== undefined && !Array.isArray(obj.history)) {
+    throw new ApiError("Invalid anomalies response: 'history' must be a list.", {
+      code: 'INVALID_RESPONSE',
+      details: obj,
+    });
+  }
+  return {
+    current: obj.current || {},
+    history: obj.history || [],
+  };
 }
 
 export async function getRecommendations(token, options = {}) {
@@ -289,5 +328,12 @@ export async function updateRecommendationStatus(token, recId, status, note = ''
     token,
     body: { status, note },
   });
-  return assertObject(data, 'recommendation update');
+  const obj = assertObject(data, 'recommendation update');
+  if (!obj.recommendation_id || !obj.status) {
+    throw new ApiError('Invalid recommendation update response.', {
+      code: 'INVALID_RESPONSE',
+      details: obj,
+    });
+  }
+  return obj;
 }

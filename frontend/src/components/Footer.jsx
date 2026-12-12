@@ -47,10 +47,13 @@ export default function Footer() {
             <Link to="/" className="hover:text-inkPrimary transition-colors duration-300">Overview</Link>
             {auth.signedIn ? (
               <>
+                <Link to="/admin" className="hover:text-inkPrimary transition-colors duration-300">Budgets</Link>
+                <Link to="/alerts" className="hover:text-inkPrimary transition-colors duration-300">Alerts</Link>
+                <Link to="/finops" className="hover:text-inkPrimary transition-colors duration-300">FinOps</Link>
+                <Link to="/intelligence" className="hover:text-inkPrimary transition-colors duration-300">Intelligence</Link>
                 <Link to="/architecture" className="hover:text-inkPrimary transition-colors duration-300">Architecture</Link>
-                <Link to="/simulator" className="hover:text-inkPrimary transition-colors duration-300">Live simulator</Link>
-                <Link to="/admin" className="hover:text-inkPrimary transition-colors duration-300">Admin console</Link>
-                <Link to="/docs" className="hover:text-inkPrimary transition-colors duration-300">Docs and FAQ</Link>
+                <Link to="/simulator" className="hover:text-inkPrimary transition-colors duration-300">Simulator</Link>
+                <Link to="/docs" className="hover:text-inkPrimary transition-colors duration-300">Docs</Link>
               </>
             ) : (
               <Link to="/login" className="hover:text-inkPrimary transition-colors duration-300">Sign in</Link>

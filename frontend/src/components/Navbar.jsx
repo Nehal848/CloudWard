@@ -4,10 +4,12 @@ import { useAuth } from '../context/AuthContext';
 
 const APP_NAV_ITEMS = [
   { to: '/', label: 'Overview', delay: '0ms' },
-  { to: '/architecture', label: 'Architecture', delay: '60ms' },
-  { to: '/simulator', label: 'Live simulator', delay: '120ms' },
-  { to: '/admin', label: 'Admin console', delay: '180ms' },
-  { to: '/docs', label: 'Docs and FAQ', delay: '240ms' },
+  { to: '/admin', label: 'Budgets', delay: '40ms' },
+  { to: '/alerts', label: 'Alerts', delay: '80ms' },
+  { to: '/finops', label: 'FinOps', delay: '120ms' },
+  { to: '/intelligence', label: 'Intelligence', delay: '160ms' },
+  { to: '/architecture', label: 'Architecture', delay: '200ms' },
+  { to: '/docs', label: 'Docs', delay: '240ms' },
 ];
 
 const LANDING_SECTIONS = [
@@ -127,7 +129,7 @@ export default function Navbar() {
                     to={item.to}
                     end={item.to === '/'}
                     className={({ isActive }) =>
-                      `inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg text-[13px] font-medium leading-none transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt whitespace-nowrap border ${
+                      `inline-flex items-center justify-center px-2.5 xl:px-3 py-1.5 rounded-lg text-[13px] font-medium leading-none transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt whitespace-nowrap border ${
                         isActive
                           ? 'bg-card text-navyDeep border-line/80 shadow-sm'
                           : 'border-transparent text-inkSecondary hover:text-navyDeep hover:bg-card/60'

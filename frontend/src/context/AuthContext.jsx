@@ -108,8 +108,22 @@ export function AuthProvider({ children }) {
     persist(DEFAULT_AUTH);
   }
 
+  function switchLocalRole(nextRole) {
+    if (runtimeMode === 'aws') return;
+    const cleanRole = nextRole === 'FinOps' ? 'FinOps' : 'Viewer';
+    persist({
+      signedIn: true,
+      email: auth.email || (cleanRole === 'FinOps' ? 'finops.lead@campuslab.edu' : 'viewer@campuslab.edu'),
+      role: cleanRole,
+      token: ROLE_TOKENS[cleanRole],
+      mode: 'local',
+    });
+  }
+
+  const isFinOps = auth.signedIn && auth.role === 'FinOps';
+
   return (
-    <AuthContext.Provider value={{ auth, runtimeMode, login, logout }}>
+    <AuthContext.Provider value={{ auth, runtimeMode, isFinOps, login, logout, switchLocalRole }}>
       {children}
     </AuthContext.Provider>
   );

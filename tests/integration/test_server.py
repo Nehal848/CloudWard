@@ -169,7 +169,7 @@ def test_spa_routing_and_static_asset_serving(sample_workspace: Path, tmp_path: 
     handler_cls = make_handler(sample_workspace)
 
     # SPA routes return index.html
-    for route in ("/", "/admin", "/simulator", "/architecture", "/docs", "/login", "/404", "/custom-client-route"):
+    for route in ("/", "/admin", "/alerts", "/finops", "/intelligence", "/simulator", "/architecture", "/docs", "/login", "/404", "/custom-client-route"):
         status, ctype, html = _dispatch(handler_cls, "GET", route)
         assert status == 200, route
         assert "text/html" in ctype

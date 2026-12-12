@@ -4,8 +4,11 @@ import Footer from './components/Footer';
 import Navbar from './components/Navbar';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AdminPage from './pages/AdminPage';
+import AlertsPage from './pages/AlertsPage';
 import ArchitecturePage from './pages/ArchitecturePage';
 import DocsPage from './pages/DocsPage';
+import FinOpsPage from './pages/FinOpsPage';
+import IntelligencePage from './pages/IntelligencePage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 import OverviewPage from './pages/OverviewPage';
@@ -52,9 +55,12 @@ export default function App() {
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
+              <Route path="/alerts" element={<RequireAuth><AlertsPage /></RequireAuth>} />
+              <Route path="/finops" element={<RequireAuth><FinOpsPage /></RequireAuth>} />
+              <Route path="/intelligence" element={<RequireAuth><IntelligencePage /></RequireAuth>} />
               <Route path="/architecture" element={<RequireAuth><ArchitecturePage /></RequireAuth>} />
               <Route path="/simulator" element={<RequireAuth><SimulatorPage /></RequireAuth>} />
-              <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
               <Route path="/docs" element={<RequireAuth><DocsPage /></RequireAuth>} />
               <Route path="/404" element={<NotFoundPage />} />
               <Route path="*" element={<NotFoundPage />} />
