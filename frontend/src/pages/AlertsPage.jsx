@@ -23,6 +23,7 @@ export default function AlertsPage() {
   const [alertsError, setAlertsError] = useState(null);
   const [projectsError, setProjectsError] = useState(null);
   const [alerts, setAlerts] = useState([]);
+  const [tierFilter, setTierFilter] = useState('ALL');
   const [projects, setProjects] = useState([]);
   const [meta, setMeta] = useState({ asOf: '', billingPeriod: '', runId: '' });
 
@@ -158,9 +159,24 @@ export default function AlertsPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <section className="lg:col-span-7 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="title-2 text-inkPrimary">Emitted alerts ({alerts.length})</h2>
-                <span className="caption-4 font-mono text-inkMuted">Sorted newest first</span>
+                <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Filter alerts by tier">
+                  {['ALL', 'CRIT', 'FORECAST_CRIT', 'WARN', 'WATCH'].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="tab"
+                      aria-selected={tierFilter === t}
+                      onClick={() => setTierFilter(t)}
+                      className={`px-2.5 py-1 rounded-lg caption-5 font-mono transition-colors ${
+                        tierFilter === t ? 'bg-navyMid text-white' : 'bg-inset text-inkSecondary hover:text-inkPrimary'
+                      }`}
+                    >
+                      {t === 'ALL' ? 'All' : t === 'FORECAST_CRIT' ? 'CRIT (fc)' : t}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <ApiErrorBanner error={alertsError} onRetry={() => loadData()} />
@@ -172,7 +188,9 @@ export default function AlertsPage() {
                 />
               ) : (
                 <div className="space-y-3">
-                  {alerts.map((a) => {
+                  {alerts
+                    .filter((a) => tierFilter === 'ALL' || a.effective_tier === tierFilter)
+                    .map((a) => {
                     const isSelected = a.alert_id === selectedAlertId;
                     const topDrivers = (a.top_drivers || [])
                       .slice(0, 3)
