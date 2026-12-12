@@ -209,3 +209,14 @@ def test_spa_routing_and_static_asset_serving(sample_workspace: Path, tmp_path: 
     assert "text/html" in ctype
     assert "CloudWard" in legacy_html
 
+
+def test_sample_workspace_isolated_from_runtime_data(sample_workspace: Path) -> None:
+    """AUD-01: sample_workspace copies immutable fixtures rather than mutable data/."""
+    from burnwatch.adapters.local.rules_json import JsonRuleStore
+
+    budgets = JsonRuleStore(sample_workspace / "data" / "budgets.json").list_budgets()
+    lab = next(b for b in budgets if b.project_id == "lab-ml")
+    assert lab.monthly_budget == 500.0
+    assert JsonRuleStore(sample_workspace / "data" / "budgets.json").get_history() == []
+
+

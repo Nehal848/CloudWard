@@ -4,12 +4,24 @@ import { getAlerts, getProjects, getSummary } from '../api/client';
 import { ApiErrorBanner, EmptyStateCard, LoadingCard } from '../components/StatusFeedback';
 import { useAuth } from '../context/AuthContext';
 import { cardMotionProps } from '../utils/cardMotion';
-import { formatCurrency, formatPct, formatTimestamp, tierBadgeClass } from '../utils/formatters';
+import {
+  formatBudget,
+  formatCurrency,
+  formatPct,
+  formatTimestamp,
+  tierBadgeClass,
+} from '../utils/formatters';
+
+function toErrorObj(err) {
+  if (!err || err.isAborted) return null;
+  return { status: err.status || 0, code: err.code || 'API_ERROR', message: err.message };
+}
 
 export default function AlertsPage() {
   const { auth } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [alertsError, setAlertsError] = useState(null);
+  const [projectsError, setProjectsError] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [projects, setProjects] = useState([]);
   const [meta, setMeta] = useState({ asOf: '', billingPeriod: '', runId: '' });
@@ -21,52 +33,67 @@ export default function AlertsPage() {
 
   const reqSeqRef = useRef(0);
   const sumSeqRef = useRef(0);
+  const sumAbortRef = useRef(null);
 
   const loadData = useCallback(async (signal) => {
     const seq = ++reqSeqRef.current;
     setLoading(true);
-    try {
-      const [alertRes, projRes] = await Promise.all([
-        getAlerts(auth.token, { signal }),
-        getProjects(auth.token, { signal }),
-      ]);
-      if (seq !== reqSeqRef.current) return;
-      const list = [...(alertRes.alerts || [])].reverse();
-      setAlerts(list);
+
+    const [alertOutcome, projOutcome] = await Promise.allSettled([
+      getAlerts(auth.token, { signal }),
+      getProjects(auth.token, { signal }),
+    ]);
+    if (seq !== reqSeqRef.current || signal?.aborted) return;
+
+    if (alertOutcome.status === 'fulfilled') {
+      setAlerts([...(alertOutcome.value.alerts || [])].reverse());
+      setAlertsError(null);
+    } else if (!alertOutcome.reason?.isAborted) {
+      setAlertsError(toErrorObj(alertOutcome.reason));
+    }
+
+    if (projOutcome.status === 'fulfilled') {
+      const projRes = projOutcome.value;
       setProjects(projRes.projects || []);
       setMeta({
         asOf: projRes.as_of || '',
         billingPeriod: projRes.billing_period || '',
         runId: projRes.run_id || '',
       });
-      setError(null);
-    } catch (err) {
-      if (err?.isAborted || seq !== reqSeqRef.current) return;
-      setError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
+      setProjectsError(null);
+    } else if (!projOutcome.reason?.isAborted) {
+      setProjectsError(toErrorObj(projOutcome.reason));
     }
+
+    setLoading(false);
   }, [auth.token]);
 
   useEffect(() => {
     const controller = new AbortController();
     loadData(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (sumAbortRef.current) sumAbortRef.current.abort();
+    };
   }, [loadData]);
 
   async function handleInspectSummary(alertId) {
+    if (sumAbortRef.current) sumAbortRef.current.abort();
+    const controller = new AbortController();
+    sumAbortRef.current = controller;
+
     const seq = ++sumSeqRef.current;
     setSelectedAlertId(alertId);
     setSummaryLoading(true);
     setSummaryError(null);
     setSummary(null);
     try {
-      const data = await getSummary(auth.token, alertId);
+      const data = await getSummary(auth.token, alertId, { signal: controller.signal });
       if (seq !== sumSeqRef.current) return;
       setSummary(data);
     } catch (err) {
-      if (seq !== sumSeqRef.current) return;
-      setSummaryError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
+      if (err?.isAborted || seq !== sumSeqRef.current) return;
+      setSummaryError(toErrorObj(err));
     } finally {
       if (seq === sumSeqRef.current) setSummaryLoading(false);
     }
@@ -97,15 +124,14 @@ export default function AlertsPage() {
         </button>
       </header>
 
-      <ApiErrorBanner error={error} onRetry={() => loadData()} />
-
       {loading ? (
         <LoadingCard message="Loading alert history and current project breach states..." />
       ) : (
         <>
           <section className="space-y-4">
             <h2 className="title-2 text-inkPrimary">Current project breach states</h2>
-            {projects.length === 0 ? (
+            <ApiErrorBanner error={projectsError} onRetry={() => loadData()} />
+            {!projectsError && projects.length === 0 ? (
               <EmptyStateCard title="No monitored projects" message="No project monitoring records were returned by the backend." />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -118,7 +144,7 @@ export default function AlertsPage() {
                       </span>
                     </div>
                     <div className="caption-4 font-mono text-inkSecondary">
-                      {formatCurrency(p.spend)} / {formatCurrency(p.monthly_budget, { decimals: 0 })} ({formatPct(p.pct_used)})
+                      {formatCurrency(p.spend)} / {formatBudget(p.monthly_budget)} ({formatPct(p.pct_used)})
                     </div>
                     <div className="caption-5 text-inkMuted space-y-0.5">
                       <div>Trigger: <span className="font-mono text-inkPrimary">{p.trigger || 'N/A'}</span></div>
@@ -137,7 +163,9 @@ export default function AlertsPage() {
                 <span className="caption-4 font-mono text-inkMuted">Sorted newest first</span>
               </div>
 
-              {alerts.length === 0 ? (
+              <ApiErrorBanner error={alertsError} onRetry={() => loadData()} />
+
+              {!alertsError && alerts.length === 0 ? (
                 <EmptyStateCard
                   title="No emitted alerts yet"
                   message="Run a budget check on the Admin console when a project meets or exceeds WATCH (50%), WARN (80%), CRIT (100%), or FORECAST_CRIT."
@@ -175,7 +203,7 @@ export default function AlertsPage() {
 
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 caption-4 font-mono text-inkSecondary">
                           <div>Spend: <span className="text-navyDeep">{formatCurrency(a.spend)} ({formatPct(a.pct_used)})</span></div>
-                          <div>Budget: <span className="text-navyDeep">{formatCurrency(a.monthly_budget)}</span></div>
+                          <div>Budget: <span className="text-navyDeep">{formatBudget(a.monthly_budget)}</span></div>
                           <div>Forecast: <span className="text-navyDeep">{formatCurrency(a.forecast_spend)} ({formatPct(a.forecast_pct, { decimals: 0 })})</span></div>
                         </div>
 

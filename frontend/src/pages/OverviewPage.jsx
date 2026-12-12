@@ -72,37 +72,54 @@ export default function OverviewPage() {
     }
     const seq = ++summarySeqRef.current;
     setLiveLoading(true);
-    try {
-      const [projRes, alertRes, anomRes, recRes] = await Promise.all([
-        getProjects(auth.token, { signal }),
-        getAlerts(auth.token, { signal }),
-        getAnomalies(auth.token, { signal }),
-        getRecommendations(auth.token, { signal }),
-      ]);
-      if (seq !== summarySeqRef.current) return;
-      const openRecs = (recRes.recommendations || []).filter((r) => r.status === 'OPEN').length;
-      const breaching = (projRes.projects || []).filter(
-        (p) => p.effective_tier === 'CRIT' || p.effective_tier === 'FORECAST_CRIT' || p.effective_tier === 'WARN'
-      ).length;
+    const [projRes, alertRes, anomRes, recRes] = await Promise.allSettled([
+      getProjects(auth.token, { signal }),
+      getAlerts(auth.token, { signal }),
+      getAnomalies(auth.token, { signal }),
+      getRecommendations(auth.token, { signal }),
+    ]);
+    if (seq !== summarySeqRef.current || signal?.aborted) return;
+
+    const projOk = projRes.status === 'fulfilled' ? projRes.value : null;
+    const alertOk = alertRes.status === 'fulfilled' ? alertRes.value : null;
+    const anomOk = anomRes.status === 'fulfilled' ? anomRes.value : null;
+    const recOk = recRes.status === 'fulfilled' ? recRes.value : null;
+
+    const firstFailed = [projRes, alertRes, anomRes, recRes].find(
+      (r) => r.status === 'rejected' && !r.reason?.isAborted
+    );
+    if (firstFailed) {
+      const err = firstFailed.reason;
+      setLiveError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
+    } else {
+      setLiveError(null);
+    }
+
+    if (projOk || alertOk || anomOk || recOk) {
+      const openRecs = recOk
+        ? (recOk.recommendations || []).filter((r) => r.status === 'OPEN').length
+        : null;
+      const breaching = projOk
+        ? (projOk.projects || []).filter(
+            (p) => p.effective_tier === 'CRIT' || p.effective_tier === 'FORECAST_CRIT' || p.effective_tier === 'WARN'
+          ).length
+        : null;
       setLiveSummary({
-        asOf: projRes.as_of,
-        period: projRes.billing_period,
-        projectCount: (projRes.projects || []).length,
+        asOf: projOk?.as_of || '',
+        period: projOk?.billing_period || '',
+        projectCount: projOk ? (projOk.projects || []).length : null,
         breachingCount: breaching,
-        totalSpend: projRes.allocation?.total_spend ?? null,
-        tagCoveragePct: projRes.allocation?.tag_coverage_pct ?? null,
-        freshnessStatus: projRes.freshness?.status || 'UNKNOWN',
-        alertsCount: (alertRes.alerts || []).length,
-        anomaliesCount: (anomRes.current?.anomalies || []).length,
+        totalSpend: projOk ? (projOk.allocation?.total_spend ?? null) : null,
+        tagCoveragePct: projOk ? (projOk.allocation?.tag_coverage_pct ?? null) : null,
+        freshnessStatus: projOk ? (projOk.freshness?.status || 'UNKNOWN') : null,
+        alertsCount: alertOk ? (alertOk.alerts || []).length : null,
+        anomaliesCount: anomOk ? (anomOk.current?.anomalies || []).length : null,
         openRecsCount: openRecs,
       });
-      setLiveError(null);
-    } catch (err) {
-      if (err?.isAborted || seq !== summarySeqRef.current) return;
-      setLiveError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
-    } finally {
-      if (seq === summarySeqRef.current) setLiveLoading(false);
+    } else {
+      setLiveSummary(null);
     }
+    setLiveLoading(false);
   }, [auth.signedIn, auth.token]);
 
   useEffect(() => {
@@ -191,9 +208,14 @@ export default function OverviewPage() {
                 </svg>
               </Link>
               {auth.signedIn && (
-                <Link to="/finops" className="btn-secondary button-md">
-                  FinOps Insights
-                </Link>
+                <>
+                  <Link to="/finops" className="btn-secondary button-md">
+                    FinOps Insights
+                  </Link>
+                  <Link to="/simulator" className="btn-secondary button-md">
+                    Offline Simulator
+                  </Link>
+                </>
               )}
               <p className="w-full caption-2 text-inkMuted bg-ground/80 backdrop-blur-sm px-3 py-1 rounded-lg">
                 Built for shared AWS accounts · About $1 to $3 per month for 50 projects
@@ -222,13 +244,15 @@ export default function OverviewPage() {
               ) : liveSummary ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
                   <Link to="/admin" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
-                    <div className="caption-5 text-inkMuted">Monitored Spend ({liveSummary.period})</div>
+                    <div className="caption-5 text-inkMuted">Monitored Spend ({liveSummary.period || 'N/A'})</div>
                     <div className="heading-4 text-navyDeep">{formatCurrency(liveSummary.totalSpend)}</div>
-                    <div className="caption-5 text-inkSecondary">{liveSummary.projectCount} projects · {liveSummary.breachingCount} breaching &rarr;</div>
+                    <div className="caption-5 text-inkSecondary">
+                      {liveSummary.projectCount ?? 'N/A'} projects · {liveSummary.breachingCount ?? 'N/A'} breaching &rarr;
+                    </div>
                   </Link>
                   <Link to="/alerts" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
                     <div className="caption-5 text-inkMuted">Recorded Alerts</div>
-                    <div className="heading-4 text-critText">{liveSummary.alertsCount}</div>
+                    <div className="heading-4 text-critText">{liveSummary.alertsCount ?? 'N/A'}</div>
                     <div className="caption-5 text-inkSecondary">Inspect alert outbox &amp; summaries &rarr;</div>
                   </Link>
                   <Link to="/finops" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
@@ -236,14 +260,16 @@ export default function OverviewPage() {
                     <div className="heading-4 text-navyBright">{formatPct(liveSummary.tagCoveragePct)}</div>
                     <div className="flex items-center gap-2 pt-0.5">
                       <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(liveSummary.freshnessStatus)}`}>
-                        {liveSummary.freshnessStatus}
+                        {liveSummary.freshnessStatus || 'UNKNOWN'}
                       </span>
                       <span className="caption-5 text-inkSecondary">FinOps &rarr;</span>
                     </div>
                   </Link>
                   <Link to="/intelligence" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
                     <div className="caption-5 text-inkMuted">Cost Intelligence</div>
-                    <div className="heading-4 text-navyDeep">{liveSummary.anomaliesCount} anom · {liveSummary.openRecsCount} open</div>
+                    <div className="heading-4 text-navyDeep">
+                      {liveSummary.anomaliesCount ?? 'N/A'} anom · {liveSummary.openRecsCount ?? 'N/A'} open
+                    </div>
                     <div className="caption-5 text-inkSecondary">Anomalies &amp; recommendations &rarr;</div>
                   </Link>
                 </div>
@@ -251,7 +277,7 @@ export default function OverviewPage() {
             </section>
           )}
 
-          {/* Floating White lab_ml Live Alert Preview Card */}
+          {/* Sample Illustrative lab-ml Alert Preview Card */}
           <div
             {...cardMotionProps}
             className="cloud-hover-card mt-12 max-w-4xl mx-auto bg-card/95 backdrop-blur-md border border-line rounded-3xl p-4 sm:p-6 shadow-sm space-y-4"
@@ -284,7 +310,7 @@ export default function OverviewPage() {
               <div className="rounded-lg bg-inset border border-line p-3 space-y-1">
                 <div className="caption-5 text-inkMuted">Monthly budget</div>
                 <div className="heading-5 text-navyDeep">$500</div>
-                <div className="caption-5 text-inkSecondary">Rule in DynamoDB</div>
+                <div className="caption-5 text-inkSecondary">Sample budget rule</div>
               </div>
               <div className="rounded-lg bg-inset border border-line p-3 space-y-1">
                 <div className="caption-5 text-inkMuted">Day 18 spend</div>
@@ -517,11 +543,13 @@ export default function OverviewPage() {
               { to: '/finops', title: 'FinOps insights', desc: 'Review tag coverage, data freshness, MTD trends, forecast maturity, and accounts.', cta: 'Open FinOps' },
               { to: '/intelligence', title: 'Cost intelligence', desc: 'Explore statistical cost anomalies, forecast backtests, and FinOps recommendations.', cta: 'Open Intelligence' },
               { to: '/architecture', title: 'Architecture', desc: 'Explore all 9 serverless AWS steps, engineering pillars, and monthly cost breakdown.', cta: 'View pipeline' },
+              { to: '/simulator', title: 'Offline simulator', desc: 'Replay lab-ml breach scenarios locally and verify MIN_FORECAST_DAYS = 7 and breach identity rules.', cta: 'Launch simulator' },
               { to: '/docs', title: 'Docs and FAQ', desc: 'Track the deployment checklist and review Phase 1–4 architecture answers.', cta: 'Read docs' },
             ].map((card) => (
               <Link
                 key={card.to}
                 to={auth.signedIn ? card.to : '/login'}
+                state={auth.signedIn ? undefined : { from: card.to }}
                 {...cardMotionProps}
                 className="cloud-hover-card group bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4"
               >

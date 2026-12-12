@@ -16,10 +16,17 @@ import { useAuth } from '../context/AuthContext';
 import { cardMotionProps } from '../utils/cardMotion';
 import { formatCurrency, formatPct, formatTimestamp, tierBadgeClass } from '../utils/formatters';
 
+function toErrorObj(err) {
+  if (!err || err.isAborted) return null;
+  return { status: err.status || 0, code: err.code || 'API_ERROR', message: err.message };
+}
+
 export default function IntelligencePage() {
   const { auth, isFinOps } = useAuth();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [anomError, setAnomError] = useState(null);
+  const [recError, setRecError] = useState(null);
+  const [forecastError, setForecastError] = useState(null);
   const [anomData, setAnomData] = useState({ current: {}, history: [] });
   const [recs, setRecs] = useState([]);
   const [forecastComp, setForecastComp] = useState(null);
@@ -35,28 +42,42 @@ export default function IntelligencePage() {
   const loadData = useCallback(async (signal) => {
     const seq = ++reqSeqRef.current;
     setLoading(true);
-    try {
-      const [anomRes, recRes, projRes] = await Promise.all([
-        getAnomalies(auth.token, { signal }),
-        getRecommendations(auth.token, { signal }),
-        getProjects(auth.token, { signal }),
-      ]);
-      if (seq !== reqSeqRef.current) return;
-      setAnomData(anomRes);
-      setRecs(recRes.recommendations || []);
+
+    const [anomOutcome, recOutcome, projOutcome] = await Promise.allSettled([
+      getAnomalies(auth.token, { signal }),
+      getRecommendations(auth.token, { signal }),
+      getProjects(auth.token, { signal }),
+    ]);
+    if (seq !== reqSeqRef.current || signal?.aborted) return;
+
+    if (anomOutcome.status === 'fulfilled') {
+      setAnomData(anomOutcome.value);
+      setAnomError(null);
+    } else if (!anomOutcome.reason?.isAborted) {
+      setAnomError(toErrorObj(anomOutcome.reason));
+    }
+
+    if (recOutcome.status === 'fulfilled') {
+      setRecs(recOutcome.value.recommendations || []);
+      setRecError(null);
+    } else if (!recOutcome.reason?.isAborted) {
+      setRecError(toErrorObj(recOutcome.reason));
+    }
+
+    if (projOutcome.status === 'fulfilled') {
+      const projRes = projOutcome.value;
       setForecastComp(projRes.forecast_comparison || null);
       setMeta({
         asOf: projRes.as_of || '',
         billingPeriod: projRes.billing_period || '',
         runId: projRes.run_id || '',
       });
-      setError(null);
-    } catch (err) {
-      if (err?.isAborted || seq !== reqSeqRef.current) return;
-      setError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
+      setForecastError(null);
+    } else if (!projOutcome.reason?.isAborted) {
+      setForecastError(toErrorObj(projOutcome.reason));
     }
+
+    setLoading(false);
   }, [auth.token]);
 
   useEffect(() => {
@@ -84,6 +105,7 @@ export default function IntelligencePage() {
       );
       const refreshed = await getRecommendations(auth.token);
       setRecs(refreshed.recommendations || []);
+      setRecError(null);
       setActionBanner({
         text: `Recommendation ${updated.recommendation_id} updated to ${updated.status} and confirmed by backend.`,
         isError: false,
@@ -102,6 +124,7 @@ export default function IntelligencePage() {
   const currentFindings = currentAnom.anomalies || [];
   const historyFindings = anomData.history || [];
   const filteredRecs = recs.filter((r) => recFilter === 'ALL' || r.status === recFilter);
+  const anyConnected = !anomError || !recError || !forecastError;
 
   return (
     <div className="pt-32 pb-20 px-4 sm:px-6 max-w-6xl mx-auto space-y-10">
@@ -128,8 +151,7 @@ export default function IntelligencePage() {
         </button>
       </header>
 
-      <ApiErrorBanner error={error} onRetry={() => loadData()} />
-      <ViewerReadOnlyBanner isFinOps={isFinOps} apiConnected={!error && !loading} />
+      <ViewerReadOnlyBanner isFinOps={isFinOps} apiConnected={!loading && anyConnected} />
 
       {actionBanner.text && (
         <div
@@ -174,84 +196,90 @@ export default function IntelligencePage() {
               </div>
             </div>
 
-            {currentAnom.enabled === false ? (
-              <EmptyStateCard
-                title="Cost intelligence disabled"
-                message="ENABLE_COST_INTELLIGENCE is false for the latest backend run."
-              />
-            ) : currentFindings.length === 0 ? (
-              <EmptyStateCard
-                title="No active anomalies on target date"
-                message={currentAnom.summary || 'All evaluated entities fell within expected baseline ranges.'}
-              />
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {currentFindings.map((a) => (
-                  <article key={a.anomaly_id} className="rounded-xl bg-inset border border-lineStrong p-4 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="title-4 font-mono text-navyDeep">
-                        {a.scope}:{a.entity_id} ({a.date})
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded border caption-5 font-mono ${tierBadgeClass(a.severity)}`}>
-                          {a.severity}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-card border border-line caption-5 font-mono text-inkSecondary">
-                          {a.notified ? 'Notified' : 'Suppressed / Log only'}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="body-6 text-inkPrimary">{a.what_changed}</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono caption-5 text-inkSecondary">
-                      <div>Observed: <span className="text-navyDeep">{formatCurrency(a.observed_spend)}</span></div>
-                      <div>Median: <span className="text-navyDeep">{formatCurrency(a.baseline_median)}</span></div>
-                      <div>Delta: <span className="text-critText">{formatCurrency(a.delta_amount, { signed: true })}</span></div>
-                      <div>Z-score: <span className="text-navyDeep">{a.z_score ?? 'N/A'}</span></div>
-                    </div>
-                    <div className="caption-2 text-inkSecondary space-y-1">
-                      <div><strong>Why flagged:</strong> {a.why_flagged}</div>
-                      <div><strong>Investigation:</strong> {a.suggested_investigation}</div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
+            <ApiErrorBanner error={anomError} onRetry={() => loadData()} />
 
-            <div className="pt-2 border-t border-line space-y-3">
-              <h3 className="title-4 text-inkPrimary">Anomaly history ({historyFindings.length})</h3>
-              {historyFindings.length === 0 ? (
-                <p className="caption-2 text-inkMuted">No historical anomalies persisted yet.</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse font-mono caption-4">
-                    <thead>
-                      <tr className="border-b border-line text-inkMuted">
-                        <th className="py-2 pr-3">Date</th>
-                        <th className="py-2 pr-3">Entity</th>
-                        <th className="py-2 pr-3">Severity</th>
-                        <th className="py-2 pr-3">Observed vs Median</th>
-                        <th className="py-2 pr-3">Delta</th>
-                        <th className="py-2 text-right">Notified</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {historyFindings.slice().reverse().map((h) => (
-                        <tr key={`${h.anomaly_id}_${h.date}`} className="border-b border-line last:border-b-0">
-                          <td className="py-2 pr-3">{h.date}</td>
-                          <td className="py-2 pr-3 text-navyDeep">{h.scope}:{h.entity_id}</td>
-                          <td className="py-2 pr-3">
-                            <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(h.severity)}`}>{h.severity}</span>
-                          </td>
-                          <td className="py-2 pr-3">{formatCurrency(h.observed_spend)} / {formatCurrency(h.baseline_median)}</td>
-                          <td className="py-2 pr-3">{formatCurrency(h.delta_amount, { signed: true })} ({formatPct(h.pct_deviation, { signed: true })})</td>
-                          <td className="py-2 text-right">{h.notified ? 'Yes' : 'Suppressed'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            {!anomError && (
+              <>
+                {currentAnom.enabled === false ? (
+                  <EmptyStateCard
+                    title="Cost intelligence disabled"
+                    message="ENABLE_COST_INTELLIGENCE is false for the latest backend run."
+                  />
+                ) : currentFindings.length === 0 ? (
+                  <EmptyStateCard
+                    title="No active anomalies on target date"
+                    message={currentAnom.summary || 'All evaluated entities fell within expected baseline ranges.'}
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {currentFindings.map((a) => (
+                      <article key={a.anomaly_id} className="rounded-xl bg-inset border border-lineStrong p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="title-4 font-mono text-navyDeep">
+                            {a.scope}:{a.entity_id} ({a.date})
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`px-2 py-0.5 rounded border caption-5 font-mono ${tierBadgeClass(a.severity)}`}>
+                              {a.severity}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-card border border-line caption-5 font-mono text-inkSecondary">
+                              {a.notified ? 'Notified' : 'Suppressed / Log only'}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="body-6 text-inkPrimary">{a.what_changed}</p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono caption-5 text-inkSecondary">
+                          <div>Observed: <span className="text-navyDeep">{formatCurrency(a.observed_spend)}</span></div>
+                          <div>Median: <span className="text-navyDeep">{formatCurrency(a.baseline_median)}</span></div>
+                          <div>Delta: <span className="text-critText">{formatCurrency(a.delta_amount, { signed: true })}</span></div>
+                          <div>Z-score: <span className="text-navyDeep">{a.z_score ?? 'N/A'}</span></div>
+                        </div>
+                        <div className="caption-2 text-inkSecondary space-y-1">
+                          <div><strong>Why flagged:</strong> {a.why_flagged}</div>
+                          <div><strong>Investigation:</strong> {a.suggested_investigation}</div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-line space-y-3">
+                  <h3 className="title-4 text-inkPrimary">Anomaly history ({historyFindings.length})</h3>
+                  {historyFindings.length === 0 ? (
+                    <p className="caption-2 text-inkMuted">No historical anomalies persisted yet.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse font-mono caption-4">
+                        <thead>
+                          <tr className="border-b border-line text-inkMuted">
+                            <th className="py-2 pr-3">Date</th>
+                            <th className="py-2 pr-3">Entity</th>
+                            <th className="py-2 pr-3">Severity</th>
+                            <th className="py-2 pr-3">Observed vs Median</th>
+                            <th className="py-2 pr-3">Delta</th>
+                            <th className="py-2 text-right">Notified</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {historyFindings.slice().reverse().map((h) => (
+                            <tr key={`${h.anomaly_id}_${h.date}`} className="border-b border-line last:border-b-0">
+                              <td className="py-2 pr-3">{h.date}</td>
+                              <td className="py-2 pr-3 text-navyDeep">{h.scope}:{h.entity_id}</td>
+                              <td className="py-2 pr-3">
+                                <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(h.severity)}`}>{h.severity}</span>
+                              </td>
+                              <td className="py-2 pr-3">{formatCurrency(h.observed_spend)} / {formatCurrency(h.baseline_median)}</td>
+                              <td className="py-2 pr-3">{formatCurrency(h.delta_amount, { signed: true })} ({formatPct(h.pct_deviation, { signed: true })})</td>
+                              <td className="py-2 text-right">{h.notified ? 'Yes' : 'Suppressed'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </section>
 
           {/* 2. Forecast Model Comparison */}
@@ -260,7 +288,7 @@ export default function IntelligencePage() {
               <div>
                 <h2 className="title-2 text-inkPrimary">Forecast model comparison</h2>
                 <p className="caption-2 text-inkSecondary">
-                  {forecastComp?.selection_reason || 'No forecast backtest comparison returned by backend.'}
+                  {forecastComp?.selection_reason || 'Evaluates linear run-rate against candidate time-series baselines.'}
                 </p>
               </div>
               {forecastComp && (
@@ -278,12 +306,14 @@ export default function IntelligencePage() {
               )}
             </div>
 
-            {!forecastComp || !forecastComp.models || !Object.keys(forecastComp.models).length ? (
+            <ApiErrorBanner error={forecastError} onRetry={() => loadData()} />
+
+            {!forecastError && (!forecastComp || !forecastComp.models || !Object.keys(forecastComp.models).length) ? (
               <EmptyStateCard
                 title="No forecast model metrics available"
                 message="Insufficient multi-month usage records to compute comparative backtesting."
               />
-            ) : (
+            ) : !forecastError && forecastComp ? (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse font-mono caption-4">
@@ -352,7 +382,7 @@ export default function IntelligencePage() {
                   </div>
                 )}
               </>
-            )}
+            ) : null}
           </section>
 
           {/* 3. Optimization Recommendations */}
@@ -369,6 +399,8 @@ export default function IntelligencePage() {
                   <button
                     key={st}
                     type="button"
+                    role="tab"
+                    aria-selected={recFilter === st}
                     onClick={() => setRecFilter(st)}
                     className={`px-3 py-1.5 rounded-lg caption-4 font-mono ${
                       recFilter === st ? 'bg-navyMid text-white' : 'bg-inset text-inkSecondary hover:text-inkPrimary'
@@ -380,12 +412,14 @@ export default function IntelligencePage() {
               </div>
             </div>
 
-            {filteredRecs.length === 0 ? (
+            <ApiErrorBanner error={recError} onRetry={() => loadData()} />
+
+            {!recError && filteredRecs.length === 0 ? (
               <EmptyStateCard
                 title="No recommendations in this view"
                 message="No optimization recommendations match the selected lifecycle filter."
               />
-            ) : (
+            ) : !recError ? (
               <div className="space-y-4">
                 {filteredRecs.map((r) => {
                   const impact = r.potential_impact || {};
@@ -477,7 +511,7 @@ export default function IntelligencePage() {
                   );
                 })}
               </div>
-            )}
+            ) : null}
           </section>
         </>
       )}

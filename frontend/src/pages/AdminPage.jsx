@@ -1,22 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBudgets, getProjects, runCheck, updateBudget } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { cardMotionProps } from '../utils/cardMotion';
-
-const TIER_BADGES = {
-  CRIT: 'bg-critBg border-critBorder text-critText',
-  WARN: 'bg-warnBg border-warnBorder text-warnText',
-  WATCH: 'bg-watchBg border-watchBorder text-watchText',
-  CALM: 'bg-calmBg border-calmBorder text-calmText',
-};
-
-function mapApiTier(effectiveTier) {
-  if (effectiveTier === 'CRIT' || effectiveTier === 'FORECAST_CRIT') return 'CRIT';
-  if (effectiveTier === 'WARN') return 'WARN';
-  if (effectiveTier === 'WATCH') return 'WATCH';
-  return 'CALM';
-}
+import { formatBudget, formatCurrency, tierBadgeClass } from '../utils/formatters';
+import {
+  ADMIN_TIER_FILTERS,
+  countActiveBreaches,
+  filterAdminProjects,
+  mapAdminProjectRow,
+} from '../utils/projectMappers';
 
 export default function AdminPage() {
   const { auth, runtimeMode, isFinOps, logout, switchLocalRole } = useAuth();
@@ -25,7 +18,7 @@ export default function AdminPage() {
   const [apiConnected, setApiConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState(null);
-  const [asOf, setAsOf] = useState('2026-11-18');
+  const [asOf, setAsOf] = useState('');
   const [billingPeriod, setBillingPeriod] = useState('');
   const [projects, setProjects] = useState([]);
   const [untaggedDrivers, setUntaggedDrivers] = useState([]);
@@ -34,8 +27,7 @@ export default function AdminPage() {
   const [search, setSearch] = useState('');
   const [banner, setBanner] = useState({ text: '', isError: false });
 
-  const [editIdx, setEditIdx] = useState(-1);
-  const [tag, setTag] = useState('');
+  const [editTag, setEditTag] = useState('');
   const [owner, setOwner] = useState('');
   const [budget, setBudget] = useState('');
   const [watch, setWatch] = useState(50);
@@ -45,44 +37,53 @@ export default function AdminPage() {
   const [saving, setSaving] = useState(false);
   const [runningCheck, setRunningCheck] = useState(false);
 
+  const reqSeqRef = useRef(0);
+  const bannerTimerRef = useRef(null);
+
   const showBanner = useCallback((text, isError = false) => {
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     setBanner({ text, isError });
-    setTimeout(() => setBanner({ text: '', isError: false }), 4500);
+    bannerTimerRef.current = setTimeout(() => {
+      setBanner({ text: '', isError: false });
+      bannerTimerRef.current = null;
+    }, 4500);
   }, []);
 
-  const fetchLive = useCallback(async () => {
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
+
+  const resetForm = useCallback(() => {
+    setEditTag('');
+    setOwner('');
+    setBudget('');
+    setWatch(50);
+    setWarn(80);
+    setCrit(100);
+    setFormError('');
+  }, []);
+
+  const fetchLive = useCallback(async (signal) => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
       const [projData, budData] = await Promise.all([
-        getProjects(activeToken),
-        getBudgets(activeToken),
+        getProjects(activeToken, { signal }),
+        getBudgets(activeToken, { signal }),
       ]);
+      if (seq !== reqSeqRef.current) return;
 
       const rulesById = Object.fromEntries(
         (budData.budgets || []).map((b) => [b.project_id, b])
       );
-      const mapped = (projData.projects || []).map((p) => {
-        const rule = rulesById[p.project_id] || {};
-        const thresholds = Array.isArray(rule.thresholds) && rule.thresholds.length === 3
-          ? rule.thresholds
-          : [50, 80, 100];
-        return {
-          tag: p.project_id,
-          owner: p.owner_email || rule.owner_email || '',
-          budget: p.monthly_budget ?? rule.monthly_budget ?? 0,
-          spend: Number(p.spend || 0),
-          forecast: Number(p.forecast_spend ?? p.spend ?? 0),
-          tier: mapApiTier(p.effective_tier),
-          effectiveTier: p.effective_tier || 'OK',
-          driver: p.top_drivers?.[0]?.service || 'N/A',
-          watch: thresholds[0],
-          warn: thresholds[1],
-          crit: thresholds[2],
-        };
-      });
+      const mapped = (projData.projects || []).map((p) =>
+        mapAdminProjectRow(p, rulesById[p.project_id] || {})
+      );
 
       setProjects(mapped);
-      if (projData.as_of) setAsOf(projData.as_of);
+      setAsOf(projData.as_of || '');
       setBillingPeriod(projData.billing_period || '');
 
       const u = projData.unassigned || {};
@@ -99,6 +100,7 @@ export default function AdminPage() {
       setApiConnected(true);
       setApiError(null);
     } catch (err) {
+      if (err?.isAborted || seq !== reqSeqRef.current) return;
       setApiConnected(false);
       setProjects([]);
       setUntaggedDrivers([]);
@@ -109,43 +111,27 @@ export default function AdminPage() {
         message: err?.message || 'Unable to load backend project data.',
       });
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [activeToken]);
 
   useEffect(() => {
-    fetchLive();
-  }, [fetchLive]);
+    resetForm();
+    const controller = new AbortController();
+    fetchLive(controller.signal);
+    return () => controller.abort();
+  }, [fetchLive, resetForm]);
 
-  const breachCount = projects.filter((p) => p.tier === 'CRIT' || p.tier === 'WARN').length;
+  const breachCount = countActiveBreaches(projects);
   const totalBudgetCap = projects.reduce((acc, p) => acc + Number(p.budget || 0), 0);
+  const filtered = filterAdminProjects(projects, filterTier, search);
+  const isEditing = Boolean(editTag);
 
-  const filtered = projects.filter((p) => {
-    const matchTier = filterTier === 'ALL' || p.tier === filterTier;
-    const q = search.trim().toLowerCase();
-    const matchSearch =
-      !q || p.tag.toLowerCase().includes(q) || p.owner.toLowerCase().includes(q);
-    return matchTier && matchSearch;
-  });
-
-  function resetForm() {
-    setEditIdx(-1);
-    setTag('');
-    setOwner('');
-    setBudget('');
-    setWatch(50);
-    setWarn(80);
-    setCrit(100);
-    setFormError('');
-  }
-
-  function handleEdit(idx) {
-    const p = projects[idx];
+  function handleEdit(p) {
     if (!p) return;
-    setEditIdx(idx);
-    setTag(p.tag);
+    setEditTag(p.tag);
     setOwner(p.owner);
-    setBudget(String(p.budget));
+    setBudget(p.budget !== null ? String(p.budget) : '');
     setWatch(p.watch);
     setWarn(p.warn);
     setCrit(p.crit);
@@ -162,7 +148,7 @@ export default function AdminPage() {
       const data = await runCheck(activeToken, asOf);
       await fetchLive();
       showBanner(
-        `Check complete (${asOf}): ${data.metrics.alerts_sent} sent, ${data.metrics.suppressed} suppressed.`
+        `Check complete (${data.as_of}): ${data.metrics.alerts_sent} sent, ${data.metrics.suppressed} suppressed.`
       );
     } catch (err) {
       showBanner(err?.message || 'Failed to run budget check.', true);
@@ -177,7 +163,7 @@ export default function AdminPage() {
       setFormError('Backend API is disconnected. Retry loading live data first.');
       return;
     }
-    if (editIdx < 0 || !projects[editIdx]) {
+    if (!isEditing) {
       setFormError('Select Edit on an existing project row before saving.');
       return;
     }
@@ -186,7 +172,6 @@ export default function AdminPage() {
       return;
     }
 
-    const immutableProjectId = projects[editIdx].tag;
     const cleanOwner = owner.trim();
     const numBudget = Number(budget);
 
@@ -206,7 +191,7 @@ export default function AdminPage() {
     setFormError('');
     setSaving(true);
     try {
-      const updated = await updateBudget(activeToken, immutableProjectId, {
+      const updated = await updateBudget(activeToken, editTag, {
         monthly_budget: numBudget,
         owner_email: cleanOwner,
         thresholds: [watch, warn, crit],
@@ -214,7 +199,7 @@ export default function AdminPage() {
       await fetchLive();
       resetForm();
       showBanner(
-        `Saved ${updated.project_id} budget ($${updated.monthly_budget.toFixed(2)}) and refreshed from backend.`
+        `Saved ${updated.project_id} budget (${formatBudget(updated.monthly_budget)}) and refreshed from backend.`
       );
     } catch (err) {
       setFormError(err?.message || 'Failed to update budget rule.');
@@ -301,7 +286,7 @@ export default function AdminPage() {
             {apiError.status === 401 && (
               <Link to="/login" className="btn-secondary button-sm">Sign in again</Link>
             )}
-            <button type="button" onClick={fetchLive} className="btn-primary button-sm">
+            <button type="button" onClick={() => fetchLive()} className="btn-primary button-sm">
               Retry connection
             </button>
           </div>
@@ -326,19 +311,19 @@ export default function AdminPage() {
         <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Active Breaches</div>
           <div className="heading-4 text-critText">{apiConnected ? breachCount : '--'}</div>
-          <div className="caption-5 text-critText">CRIT or WARN active</div>
+          <div className="caption-5 text-critText">CRIT, FORECAST_CRIT, or WARN</div>
         </div>
         <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Monthly Budget Cap</div>
           <div className="heading-4 text-navyBright">
-            {apiConnected ? `$${totalBudgetCap.toLocaleString()}` : '--'}
+            {apiConnected ? formatBudget(totalBudgetCap) : '--'}
           </div>
           <div className="caption-5 text-inkSecondary">Across live backend rules</div>
         </div>
         <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Unassigned Spend</div>
           <div className="heading-4 text-warnText">
-            {apiConnected ? `$${unassignedSpend.toFixed(2)}` : '--'}
+            {apiConnected ? formatCurrency(unassignedSpend) : '--'}
           </div>
           <div className="caption-5 text-inkSecondary">Untagged / unbudgeted</div>
         </div>
@@ -362,16 +347,18 @@ export default function AdminPage() {
         <section {...cardMotionProps} className="cloud-hover-card lg:col-span-8 bg-card border border-line rounded-2xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter projects by tier">
-              {['ALL', 'CRIT', 'WARN', 'WATCH', 'CALM'].map((t) => (
+              {ADMIN_TIER_FILTERS.map((t) => (
                 <button
-                  key={t}
+                  key={t.id}
                   type="button"
-                  onClick={() => setFilterTier(t)}
+                  role="tab"
+                  aria-selected={filterTier === t.id}
+                  onClick={() => setFilterTier(t.id)}
                   className={`px-3 py-1.5 rounded-lg caption-4 font-mono ${
-                    filterTier === t ? 'bg-navyMid text-white' : 'bg-inset text-inkSecondary hover:text-inkPrimary'
+                    filterTier === t.id ? 'bg-navyMid text-white' : 'bg-inset text-inkSecondary hover:text-inkPrimary'
                   }`}
                 >
-                  {t === 'ALL' ? 'All' : t.charAt(0) + t.slice(1).toLowerCase()}
+                  {t.label}
                 </button>
               ))}
             </div>
@@ -419,34 +406,33 @@ export default function AdminPage() {
                   </tr>
                 ) : (
                   filtered.map((p) => {
-                    const idx = projects.indexOf(p);
-                    const isEditing = idx === editIdx;
+                    const rowEditing = p.tag === editTag;
                     return (
                       <tr
                         key={p.tag}
-                        className={`border-b border-line last:border-b-0 ${isEditing ? 'bg-inset/60' : ''}`}
+                        className={`border-b border-line last:border-b-0 ${rowEditing ? 'bg-inset/60' : ''}`}
                       >
                         <td className="py-3 pr-3">
                           <div className="text-navyDeep font-semibold">{p.tag}</div>
                           <div className="caption-5 text-inkMuted font-sans">{p.owner}</div>
                         </td>
-                        <td className="py-3 pr-3 text-navyDeep">${p.budget.toFixed(0)}</td>
+                        <td className="py-3 pr-3 text-navyDeep">{formatBudget(p.budget)}</td>
                         <td className="py-3 pr-3 text-inkSecondary">
-                          ${p.spend.toFixed(2)} / ${p.forecast.toFixed(2)}
+                          {formatCurrency(p.spend)} / {formatCurrency(p.forecast)}
                         </td>
                         <td className="py-3 pr-3">
-                          <span className={`px-2 py-0.5 rounded border caption-5 ${TIER_BADGES[p.tier]}`}>
-                            {p.tier}
+                          <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(p.effectiveTier)}`}>
+                            {p.displayTier}
                           </span>
                         </td>
                         <td className="py-3 pr-3 text-navyBright">{p.driver}</td>
                         <td className="py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => handleEdit(idx)}
+                            onClick={() => handleEdit(p)}
                             className="btn-secondary button-xsm px-2 py-1"
                           >
-                            {isEditing ? 'Editing' : 'Edit'}
+                            {rowEditing ? 'Editing' : 'Edit'}
                           </button>
                         </td>
                       </tr>
@@ -461,16 +447,16 @@ export default function AdminPage() {
         <section {...cardMotionProps} className="cloud-hover-card lg:col-span-4 bg-card border border-line rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="title-2 text-inkPrimary">
-              {editIdx >= 0 && projects[editIdx] ? `Edit ${projects[editIdx].tag}` : 'Edit project budget'}
+              {isEditing ? `Edit ${editTag}` : 'Edit project budget'}
             </h2>
-            {editIdx >= 0 && (
+            {isEditing && (
               <button type="button" onClick={resetForm} className="caption-4 text-cobalt hover:underline">
                 Cancel
               </button>
             )}
           </div>
 
-          {editIdx < 0 && (
+          {!isEditing && (
             <p className="caption-2 text-inkSecondary rounded-lg bg-inset border border-line p-3">
               Select <strong>Edit</strong> on any existing project row to update its budget rule. Creating new project rules via UI is disabled until backend POST support is added.
             </p>
@@ -484,13 +470,13 @@ export default function AdminPage() {
               <input
                 id="admin-tag"
                 type="text"
-                value={tag}
+                value={editTag}
                 readOnly
                 disabled
                 placeholder="Select a project row to edit"
                 className="w-full rounded-lg bg-inset border border-lineStrong px-3 py-2 body-6 font-mono text-inkSecondary opacity-80 cursor-not-allowed"
               />
-              {editIdx >= 0 && (
+              {isEditing && (
                 <p className="caption-5 text-inkMuted mt-1">
                   Existing project identifier cannot be modified on update.
                 </p>
@@ -502,7 +488,7 @@ export default function AdminPage() {
                 id="admin-owner"
                 type="email"
                 value={owner}
-                disabled={editIdx < 0 || !isFinOps || saving}
+                disabled={!isEditing || !isFinOps || saving}
                 onChange={(e) => setOwner(e.target.value)}
                 placeholder="owner@example.edu"
                 className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 text-inkPrimary placeholder:text-inkMuted disabled:opacity-55"
@@ -513,10 +499,10 @@ export default function AdminPage() {
               <input
                 id="admin-budget"
                 type="number"
-                min="1"
-                step="1"
+                min="0.01"
+                step="0.01"
                 value={budget}
-                disabled={editIdx < 0 || !isFinOps || saving}
+                disabled={!isEditing || !isFinOps || saving}
                 onChange={(e) => setBudget(e.target.value)}
                 placeholder="500"
                 className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 font-mono text-inkPrimary placeholder:text-inkMuted disabled:opacity-55"
@@ -529,7 +515,7 @@ export default function AdminPage() {
                   id="admin-watch"
                   type="number"
                   value={watch}
-                  disabled={editIdx < 0 || !isFinOps || saving}
+                  disabled={!isEditing || !isFinOps || saving}
                   onChange={(e) => setWatch(Number(e.target.value))}
                   min="1"
                   max="90"
@@ -542,7 +528,7 @@ export default function AdminPage() {
                   id="admin-warn"
                   type="number"
                   value={warn}
-                  disabled={editIdx < 0 || !isFinOps || saving}
+                  disabled={!isEditing || !isFinOps || saving}
                   onChange={(e) => setWarn(Number(e.target.value))}
                   min="2"
                   max="99"
@@ -555,7 +541,7 @@ export default function AdminPage() {
                   id="admin-crit"
                   type="number"
                   value={crit}
-                  disabled={editIdx < 0 || !isFinOps || saving}
+                  disabled={!isEditing || !isFinOps || saving}
                   onChange={(e) => setCrit(Number(e.target.value))}
                   min="3"
                   max="500"
@@ -568,7 +554,7 @@ export default function AdminPage() {
             </p>
             <button
               type="submit"
-              disabled={!apiConnected || editIdx < 0 || !isFinOps || saving}
+              disabled={!apiConnected || !isEditing || !isFinOps || saving}
               className="w-full btn-primary button-sm disabled:opacity-45"
             >
               {saving ? 'Saving to backend...' : 'Save budget rule'}
@@ -586,7 +572,7 @@ export default function AdminPage() {
             </p>
           </div>
           <span className="px-3 py-1 rounded-lg bg-warnBg border border-warnBorder caption-3 font-mono text-warnText">
-            {apiConnected ? `$${unassignedSpend.toFixed(2)} unassigned` : 'Unavailable'}
+            {apiConnected ? `${formatCurrency(unassignedSpend)} unassigned` : 'Unavailable'}
           </span>
         </div>
 
@@ -600,7 +586,7 @@ export default function AdminPage() {
               <div key={item.id} className="rounded-xl bg-inset border border-line p-4 space-y-1">
                 <div className="title-4 text-inkPrimary">{item.resource}</div>
                 <div className="caption-4 font-mono text-inkMuted">
-                  {item.service} · ${item.cost.toFixed(2)}
+                  {item.service} · {formatCurrency(item.cost)}
                 </div>
               </div>
             ))}

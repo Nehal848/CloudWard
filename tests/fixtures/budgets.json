@@ -1,0 +1,53 @@
+{
+  "budgets": [
+    {
+      "project_id": "lab-ml",
+      "monthly_budget": 500.0,
+      "owner_name": "Maya Lin",
+      "owner_email": "maya.lin@example.edu",
+      "sms_enabled": true,
+      "thresholds": [
+        50.0,
+        80.0,
+        100.0
+      ]
+    },
+    {
+      "project_id": "club-web",
+      "monthly_budget": 200.0,
+      "owner_name": "Devon Patel",
+      "owner_email": "devon.patel@example.edu",
+      "sms_enabled": false,
+      "thresholds": [
+        50.0,
+        80.0,
+        100.0
+      ]
+    },
+    {
+      "project_id": "research-hpc",
+      "monthly_budget": 1000.0,
+      "owner_name": "Dr. Priya Nair",
+      "owner_email": "priya.nair@example.edu",
+      "sms_enabled": false,
+      "thresholds": [
+        50.0,
+        80.0,
+        100.0
+      ]
+    },
+    {
+      "project_id": "student-api",
+      "monthly_budget": 150.0,
+      "owner_name": "Sam Rivera",
+      "owner_email": "sam.rivera@example.edu",
+      "sms_enabled": false,
+      "thresholds": [
+        50.0,
+        80.0,
+        100.0
+      ]
+    }
+  ],
+  "history": []
+}

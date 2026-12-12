@@ -16,6 +16,14 @@ export function formatCurrency(value, { decimals = 2, signed = false } = {}) {
   return `$${absFormatted}`;
 }
 
+export function formatBudget(value) {
+  if (value === null || value === undefined || typeof value !== 'number' || !Number.isFinite(value)) {
+    return 'N/A';
+  }
+  const hasCents = Math.round(value * 100) % 100 !== 0;
+  return formatCurrency(value, { decimals: hasCents ? 2 : 0 });
+}
+
 export function formatPct(value, { decimals = 1, signed = false } = {}) {
   if (value === null || value === undefined || typeof value !== 'number' || !Number.isFinite(value)) {
     return 'N/A';

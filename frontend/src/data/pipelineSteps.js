@@ -31,9 +31,9 @@ export const PIPELINE_STEPS = [
   },
   {
     num: '06', phase: '2', title: 'Forecasts run rate', service: 'Linear Run-Rate Engine',
-    desc: 'After >= 3 elapsed days, extrapolates month-end spend across calendar days in the billing period; forecast >= 100% triggers FORECAST_CRIT.',
+    desc: 'After >= 7 elapsed days (MIN_FORECAST_DAYS = 7), extrapolates month-end spend across calendar days in the billing period; forecast >= 100% triggers FORECAST_CRIT.',
     input: 'Spend $412 on Day 18 of 30', output: 'Forecast $686.67 (137.3%) -> FORECAST_CRIT',
-    label: 'Forecast escalation', code: 'forecast = (412 / 18) * 30 = $686.67\nforecastPct = 137.3% >= 100%\neffectiveTier = "FORECAST_CRIT"',
+    label: 'Forecast escalation', code: 'if days_elapsed >= 7:\n  forecast = (412 / 18) * 30 = $686.67\n  forecastPct = 137.3% >= 100%\n  effectiveTier = "FORECAST_CRIT"',
   },
   {
     num: '07', phase: '3', title: 'Explains the spend', service: 'Cost Driver Ranker',
@@ -43,9 +43,9 @@ export const PIPELINE_STEPS = [
   },
   {
     num: '08', phase: '3', title: 'Deduplicates by severity', service: 'DynamoDB State Lifecycle',
-    desc: 'Separates breach identity from notification severity (DETECTED -> PENDING -> SENT) and records highest notified tier so driver shifts never cause alert spam.',
-    input: 'identity = SHA256(lab-ml | 2026-11 | breach_kind)', output: 'Notifies only on new breach or higher severity tier',
-    label: 'DynamoDB lifecycle state', code: 'fingerprint = SHA256("lab-ml|2026-11|forecast")\nstatus: DETECTED -> PENDING -> SENT\nhighest_notified_tier = "FORECAST_CRIT"',
+    desc: 'Computes breach_id = SHA256(project_id|billing_period) and tracks highest_notified_tier (DETECTED -> PENDING -> SENT) so driver shifts never cause alert spam while severity escalations still notify.',
+    input: 'breach_id = compute_breach_id("lab-ml", "2026-11")', output: 'Notifies only on new breach or higher severity tier',
+    label: 'DynamoDB lifecycle state', code: 'breach_id = SHA256("lab-ml|2026-11")\nstatus: DETECTED -> PENDING -> SENT\nhighest_notified_tier = "FORECAST_CRIT"',
   },
   {
     num: '09', phase: '3', title: 'Notifies & archives', service: 'Amazon SNS, SES, and S3',

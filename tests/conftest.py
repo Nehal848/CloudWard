@@ -7,18 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from burnwatch.config import get_project_root
 from burnwatch.models import Alert, Driver
 
 
 @pytest.fixture()
 def sample_workspace(tmp_path: Path) -> Path:
-    """Copy sample CSV and budgets.json into an isolated temp workspace."""
-    root = get_project_root()
+    """Copy immutable test fixtures into an isolated temp workspace."""
+    fixtures_dir = Path(__file__).resolve().parent / "fixtures"
     data_dir = tmp_path / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(root / "data" / "usage_sample.csv", data_dir / "usage_sample.csv")
-    shutil.copy2(root / "data" / "budgets.json", data_dir / "budgets.json")
+    shutil.copy2(fixtures_dir / "usage_sample.csv", data_dir / "usage_sample.csv")
+    shutil.copy2(fixtures_dir / "budgets.json", data_dir / "budgets.json")
     return tmp_path
 
 

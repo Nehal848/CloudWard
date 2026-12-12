@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cardMotionProps } from '../utils/cardMotion';
+import { formatCurrency, formatPct, tierBadgeClass } from '../utils/formatters';
+import { evaluateSimulationState, TIER_RANK } from '../utils/simulationLogic';
 
 async function sha256Hex(message) {
   try {
@@ -22,22 +24,6 @@ async function sha256Hex(message) {
   return (h >>> 0).toString(16).padStart(8, '0').repeat(8);
 }
 
-const TIER_RANK = {
-  OK: 0,
-  WATCH: 1,
-  WARN: 2,
-  FORECAST_CRIT: 3,
-  CRIT: 4,
-};
-
-const TIER_STYLES = {
-  CRIT: 'bg-critBg border-critBorder text-critText',
-  FORECAST_CRIT: 'bg-critBg border-critBorder text-critText',
-  WARN: 'bg-warnBg border-warnBorder text-warnText',
-  WATCH: 'bg-watchBg border-watchBorder text-watchText',
-  OK: 'bg-calmBg border-calmBorder text-calmText',
-};
-
 export default function SimulatorPage() {
   const [budget, setBudget] = useState(500);
   const [day, setDay] = useState(18);
@@ -55,33 +41,10 @@ export default function SimulatorPage() {
   const [storedStates, setStoredStates] = useState(() => ({}));
   const [ledger, setLedger] = useState([]);
 
-  const state = useMemo(() => {
-    const usedPct = Math.round((totalSpend / budget) * 100);
-    const forecast = day >= 3 ? Math.round((totalSpend / day) * 30) : null;
-    const forecastPct = forecast !== null ? Math.round((forecast / budget) * 100) : null;
-    const actualTier =
-      usedPct >= 100 ? 'CRIT' : usedPct >= 80 ? 'WARN' : usedPct >= 50 ? 'WATCH' : 'OK';
-    const effectiveTier =
-      actualTier !== 'CRIT' && forecastPct !== null && forecastPct >= 100
-        ? 'FORECAST_CRIT'
-        : actualTier;
-    const ranked = [
-      { name: 'EC2', cost: ec2 },
-      { name: 'RDS', cost: rds },
-      { name: 'S3', cost: s3 },
-    ].sort((a, b) => b.cost - a.cost);
-    const breachKind = effectiveTier === 'FORECAST_CRIT' ? 'forecast' : 'actual';
-    const fpInput = `lab-ml|2026-11|${breachKind}`;
-    return {
-      usedPct,
-      forecast: forecast ?? totalSpend,
-      forecastPct: forecastPct ?? usedPct,
-      tier: effectiveTier,
-      ranked,
-      topDriver: ranked[0].name,
-      fpInput,
-    };
-  }, [budget, day, ec2, rds, s3, totalSpend]);
+  const state = useMemo(
+    () => evaluateSimulationState({ budget, day, ec2, rds, s3, totalSpend }),
+    [budget, day, ec2, rds, s3, totalSpend]
+  );
 
   useEffect(() => {
     let active = true;
@@ -94,7 +57,8 @@ export default function SimulatorPage() {
   }, [state.fpInput]);
 
   const chart = useMemo(() => {
-    const maxScale = Math.max(budget * 1.4, state.forecast * 1.15, totalSpend * 1.2, 600);
+    const fcValue = state.forecast ?? totalSpend;
+    const maxScale = Math.max(budget * 1.4, fcValue * 1.15, totalSpend * 1.2, 600);
     const mapX = (d) => 48 + ((d - 1) / 29) * 452;
     const mapY = (usd) => Math.max(18, 162 - (usd / maxScale) * 138);
     const yBudget = mapY(budget);
@@ -102,7 +66,7 @@ export default function SimulatorPage() {
     const yEnd = mapY(totalSpend);
     const xMid = mapX(Math.max(1.5, day * 0.5));
     const yMid = mapY(totalSpend * 0.45);
-    const yFc = mapY(state.forecast);
+    const yFc = state.forecast !== null ? mapY(state.forecast) : null;
     return {
       maxScale: Math.round(maxScale),
       midScale: Math.round(maxScale / 2),
@@ -111,7 +75,7 @@ export default function SimulatorPage() {
       yEnd,
       yFc,
       actualPath: `M 48 158 Q ${xMid.toFixed(1)} ${yMid.toFixed(1)} ${xEnd.toFixed(1)} ${yEnd.toFixed(1)}`,
-      forecastPath: `M ${xEnd.toFixed(1)} ${yEnd.toFixed(1)} L 500 ${yFc.toFixed(1)}`,
+      forecastPath: yFc !== null ? `M ${xEnd.toFixed(1)} ${yEnd.toFixed(1)} L 500 ${yFc.toFixed(1)}` : null,
     };
   }, [budget, day, totalSpend, state.forecast]);
 
@@ -164,19 +128,8 @@ export default function SimulatorPage() {
     setS3(s);
     setTotalSpend(tot);
 
-    const usedPct = Math.round((tot / b) * 100);
-    const fc = d >= 3 ? Math.round((tot / d) * 30) : null;
-    const fcPct = fc !== null ? Math.round((fc / b) * 100) : null;
-    const actualTier = usedPct >= 100 ? 'CRIT' : usedPct >= 80 ? 'WARN' : usedPct >= 50 ? 'WATCH' : 'OK';
-    const effectiveTier =
-      actualTier !== 'CRIT' && fcPct !== null && fcPct >= 100 ? 'FORECAST_CRIT' : actualTier;
-    const topDriver = [
-      { name: 'EC2', cost: e },
-      { name: 'RDS', cost: r },
-      { name: 'S3', cost: s },
-    ].sort((x, y) => y.cost - x.cost)[0].name;
-    const breachKind = effectiveTier === 'FORECAST_CRIT' ? 'forecast' : 'actual';
-    executeCheck({ fpInput: `lab-ml|2026-11|${breachKind}`, tier: effectiveTier, topDriver });
+    const next = evaluateSimulationState({ budget: b, day: d, ec2: e, rds: r, s3: s, totalSpend: tot });
+    executeCheck({ fpInput: next.fpInput, tier: next.tier, topDriver: next.topDriver });
   }
 
   async function copyHash() {
@@ -202,7 +155,7 @@ export default function SimulatorPage() {
         </div>
         <h1 className="heading-2 text-inkPrimary">lab-ml breach &amp; SHA 256 simulator</h1>
         <p className="body-3 text-inkSecondary">
-          Adjust spend sliders or replay the 3-day sequence below to see CloudWard&apos;s driver-independent breach identity and severity-gated deduplication (notice Day 20&apos;s driver shift suppresses duplicate alert spam while Day 20&apos;s escalation or forecast vs actual distinction is tracked).
+          Adjust spend sliders or replay the 3-day sequence below to simulate CloudWard&apos;s driver-independent breach identity (<code className="font-mono text-navyDeep">SHA256(project_id|billing_period)</code>), <code className="font-mono text-navyDeep">MIN_FORECAST_DAYS = 7</code> forecast guard, and severity-gated deduplication (notice Day 20&apos;s driver shift suppresses duplicate alert spam while Day 20&apos;s actual breach escalates if <code className="font-mono text-navyDeep">CRIT</code> crosses <code className="font-mono text-navyDeep">FORECAST_CRIT</code>).
         </p>
       </header>
 
@@ -317,9 +270,13 @@ export default function SimulatorPage() {
                 <line x1="48" y1={chart.yBudget} x2="500" y2={chart.yBudget} stroke="#991B1B" strokeWidth="1.25" strokeDasharray="5 4" />
                 <text x="496" y={Math.max(14, chart.yBudget - 6)} textAnchor="end" fill="#991B1B" fontFamily="Geist Mono, monospace" fontSize="10">Budget ${budget}</text>
                 <path d={chart.actualPath} fill="none" stroke="#1D4ED8" strokeWidth="2.5" strokeLinecap="round" />
-                <path d={chart.forecastPath} fill="none" stroke="#051336" strokeWidth="2" strokeDasharray="5 4" strokeLinecap="round" />
+                {chart.forecastPath && (
+                  <path d={chart.forecastPath} fill="none" stroke="#051336" strokeWidth="2" strokeDasharray="5 4" strokeLinecap="round" />
+                )}
                 <circle cx={chart.xEnd} cy={chart.yEnd} r="4.5" fill="#1D4ED8" stroke="#FFFFFF" strokeWidth="1.5" />
-                <circle cx="500" cy={chart.yFc} r="4.5" fill="#051336" stroke="#FFFFFF" strokeWidth="1.5" />
+                {chart.yFc !== null && (
+                  <circle cx="500" cy={chart.yFc} r="4.5" fill="#051336" stroke="#FFFFFF" strokeWidth="1.5" />
+                )}
               </svg>
             </div>
           </div>
@@ -328,20 +285,22 @@ export default function SimulatorPage() {
         <div className="lg:col-span-6 space-y-6">
           <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="title-3 text-inkPrimary">Live tier and SHA 256 fingerprint</h2>
-              <span className={`px-2.5 py-1 rounded-lg border caption-3 font-mono ${TIER_STYLES[state.tier]}`}>
-                {state.tier}
+              <h2 className="title-3 text-inkPrimary">Simulated tier and SHA 256 breach ID</h2>
+              <span className={`px-2.5 py-1 rounded-lg border caption-3 font-mono ${tierBadgeClass(state.tier)}`}>
+                {state.displayTier}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-3 font-mono">
               <div className="rounded-lg bg-inset border border-line p-3">
                 <div className="caption-5 text-inkMuted">Budget used</div>
-                <div className="title-2 text-navyDeep mt-0.5">{state.usedPct}%</div>
+                <div className="title-2 text-navyDeep mt-0.5">{formatPct(state.usedPct)}</div>
               </div>
               <div className="rounded-lg bg-inset border border-line p-3">
-                <div className="caption-5 text-inkMuted">Forecast</div>
-                <div className="title-2 text-critText mt-0.5">${state.forecast}</div>
+                <div className="caption-5 text-inkMuted">Forecast (7d+ min)</div>
+                <div className="title-2 text-critText mt-0.5">
+                  {state.forecast !== null ? formatCurrency(state.forecast) : 'N/A (<7d)'}
+                </div>
               </div>
               <div className="rounded-lg bg-inset border border-line p-3">
                 <div className="caption-5 text-inkMuted">Top driver</div>
@@ -351,7 +310,7 @@ export default function SimulatorPage() {
 
             <div className="rounded-lg bg-inset border border-line p-3 space-y-1 font-mono">
               <div className="flex items-center justify-between">
-                <span className="caption-5 text-inkMuted">Fingerprint input string</span>
+                <span className="caption-5 text-inkMuted">Breach identity input (compute_breach_id)</span>
                 <button type="button" onClick={copyHash} className="caption-5 text-cobalt hover:underline">Copy SHA 256</button>
               </div>
               <div className="caption-4 text-navyDeep">{state.fpInput}</div>
@@ -385,10 +344,15 @@ export default function SimulatorPage() {
               </div>
               <div className="space-y-1 font-mono caption-4">
                 <div><span className="text-inkMuted">To:</span> <span className="text-navyDeep">maya.lin@example.edu</span></div>
-                <div><span className="text-inkMuted">Subject:</span> <span className="text-navyDeep">[{state.tier}] lab-ml forecast at {state.forecastPct}% of ${budget} budget</span></div>
+                <div><span className="text-inkMuted">Subject:</span> <span className="text-navyDeep">[{state.displayTier}] lab-ml ({formatPct(state.forecastPct)} forecast of ${budget} budget)</span></div>
               </div>
               <div className="rounded-lg bg-subtle border border-line p-3 space-y-1 body-6 text-inkSecondary">
-                <p>Day {day} spend reached ${totalSpend} ({state.usedPct}% of ${budget}). Extrapolated month end total is ${state.forecast} ({state.forecastPct}%), assigning tier {state.tier}.</p>
+                <p>
+                  Day {day} spend reached ${totalSpend} ({formatPct(state.usedPct)} of ${budget}).{' '}
+                  {state.forecast !== null
+                    ? `Extrapolated month end total is ${formatCurrency(state.forecast)} (${formatPct(state.forecastPct)}), assigning tier ${state.displayTier}.`
+                    : `Linear forecast requires >= 7 elapsed days (insufficient_days); tier is ${state.displayTier}.`}
+                </p>
                 <div className="font-mono caption-4 text-navyDeep pt-1">
                   Ranked drivers: 1. {state.ranked[0].name} ${state.ranked[0].cost} · 2. {state.ranked[1].name} ${state.ranked[1].cost} · 3. {state.ranked[2].name} ${state.ranked[2].cost}
                 </div>
@@ -398,7 +362,7 @@ export default function SimulatorPage() {
 
           <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="title-3 text-inkPrimary">DynamoDB conditional write ledger</h2>
+              <h2 className="title-3 text-inkPrimary">Simulated breach state ledger (in-browser)</h2>
               <span className="px-2.5 py-1 rounded-lg bg-inset border border-line caption-4 font-mono text-inkSecondary">
                 {ledger.length} {ledger.length === 1 ? 'run' : 'runs'} logged
               </span>

@@ -5,6 +5,7 @@
  */
 
 const DEFAULT_TIMEOUT_MS = 15000;
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = 'API_ERROR', details = null } = {}) {
@@ -30,29 +31,92 @@ export class ApiError extends Error {
 
 let cachedConfig = null;
 
+export function isLocalHostname(hostname = undefined) {
+  const target =
+    hostname !== undefined
+      ? hostname
+      : typeof window !== 'undefined' && window.location
+      ? window.location.hostname
+      : '127.0.0.1';
+  return LOCAL_HOSTS.has(String(target || '').toLowerCase());
+}
+
 /**
  * Load optional runtime /config.json for AWS CloudFront + API Gateway deployments.
- * Falls back cleanly to local mode when /config.json does not exist.
+ * Permits implicit local fallback ONLY when /config.json returns 404 on a local dev host.
+ * Deployed hostnames or 5xx responses surface an explicit configuration error.
  */
-export async function loadRuntimeConfig({ force = false } = {}) {
+export async function loadRuntimeConfig({ force = false, hostname = undefined } = {}) {
   if (cachedConfig && !force) return cachedConfig;
+  const localHost = isLocalHostname(hostname);
+
   try {
     const res = await fetch('/config.json', { cache: 'no-store' });
     if (res.ok) {
-      const cfg = await res.json();
-      if (cfg && typeof cfg === 'object' && cfg.apiBaseUrl) {
+      let cfg;
+      try {
+        cfg = await res.json();
+      } catch {
         cachedConfig = {
-          mode: cfg.mode || 'aws',
-          apiBaseUrl: String(cfg.apiBaseUrl).replace(/\/+$/, ''),
+          mode: 'error',
+          apiBaseUrl: '',
+          configError: 'Runtime /config.json contains invalid JSON.',
         };
         return cachedConfig;
       }
+      if (cfg && typeof cfg === 'object') {
+        const mode = String(cfg.mode || (cfg.apiBaseUrl ? 'aws' : '')).toLowerCase();
+        if (mode === 'local') {
+          cachedConfig = {
+            mode: 'local',
+            apiBaseUrl: String(cfg.apiBaseUrl || '').replace(/\/+$/, ''),
+            configError: null,
+          };
+          return cachedConfig;
+        }
+        if (cfg.apiBaseUrl) {
+          cachedConfig = {
+            mode: mode || 'aws',
+            apiBaseUrl: String(cfg.apiBaseUrl).replace(/\/+$/, ''),
+            configError: null,
+          };
+          return cachedConfig;
+        }
+      }
+      cachedConfig = {
+        mode: 'error',
+        apiBaseUrl: '',
+        configError: 'Runtime /config.json is missing required apiBaseUrl.',
+      };
+      return cachedConfig;
     }
-  } catch {
-    // Local offline mode uses relative /api routes
+
+    if (res.status === 404 && localHost) {
+      cachedConfig = { mode: 'local', apiBaseUrl: '', configError: null };
+      return cachedConfig;
+    }
+
+    cachedConfig = {
+      mode: 'error',
+      apiBaseUrl: '',
+      configError:
+        res.status === 404
+          ? 'Missing /config.json runtime configuration for deployed environment.'
+          : `Failed to load /config.json (HTTP ${res.status}).`,
+    };
+    return cachedConfig;
+  } catch (err) {
+    if (localHost) {
+      cachedConfig = { mode: 'local', apiBaseUrl: '', configError: null };
+      return cachedConfig;
+    }
+    cachedConfig = {
+      mode: 'error',
+      apiBaseUrl: '',
+      configError: `Unable to fetch /config.json: ${err?.message || 'network error'}.`,
+    };
+    return cachedConfig;
   }
-  cachedConfig = { mode: 'local', apiBaseUrl: '' };
-  return cachedConfig;
 }
 
 export function resetRuntimeConfigCache() {
@@ -61,10 +125,16 @@ export function resetRuntimeConfigCache() {
 
 export function parseJwtPayload(token) {
   try {
-    const parts = String(token || '').split('.');
-    if (parts.length !== 3) return null;
+    const parts = String(token || '').trim().split('.');
+    if (parts.length !== 3 || !parts[1]) return null;
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(base64));
+    const padLen = (4 - (base64.length % 4)) % 4;
+    const padded = base64 + '='.repeat(padLen);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const parsed = JSON.parse(jsonText);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -72,13 +142,31 @@ export function parseJwtPayload(token) {
 
 export function parseJwtGroups(token) {
   const payload = parseJwtPayload(token);
-  const groups = payload?.['cognito:groups'];
-  return Array.isArray(groups) ? groups : [];
+  const rawGroups = payload?.['cognito:groups'];
+  if (Array.isArray(rawGroups)) {
+    return rawGroups.map((g) => String(g).trim()).filter(Boolean);
+  }
+  if (typeof rawGroups === 'string') {
+    return rawGroups
+      .replace(/^\[|\]$/g, '')
+      .split(/[\s,]+/)
+      .map((g) => g.replace(/^['"]|['"]$/g, '').trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+export function resolveCognitoRole(token) {
+  const groups = parseJwtGroups(token);
+  if (groups.includes('FinOps')) return 'FinOps';
+  if (groups.includes('Viewer')) return 'Viewer';
+  return null;
 }
 
 export function isJwtExpired(token) {
   const payload = parseJwtPayload(token);
-  if (!payload || typeof payload.exp !== 'number') return false;
+  if (!payload) return true;
+  if (typeof payload.exp !== 'number') return false;
   return payload.exp * 1000 <= Date.now();
 }
 
@@ -115,6 +203,18 @@ async function apiRequest(
     signal = undefined,
   } = {}
 ) {
+  let resolvedBase = baseUrl;
+  if (resolvedBase === undefined) {
+    const cfg = await loadRuntimeConfig();
+    if (cfg.mode === 'error') {
+      throw new ApiError(cfg.configError || 'Runtime configuration error.', {
+        status: 0,
+        code: 'CONFIG_ERROR',
+      });
+    }
+    resolvedBase = cfg.apiBaseUrl;
+  }
+
   const cleanToken = String(token || '').trim();
   if (requireAuth && !cleanToken) {
     throw new ApiError('Authentication token missing. Sign in to access CloudWard.', {
@@ -123,11 +223,6 @@ async function apiRequest(
     });
   }
 
-  let resolvedBase = baseUrl;
-  if (resolvedBase === undefined) {
-    const cfg = await loadRuntimeConfig();
-    resolvedBase = cfg.apiBaseUrl;
-  }
   const url = `${String(resolvedBase || '').replace(/\/+$/, '')}${path}`;
 
   const headers = {};
