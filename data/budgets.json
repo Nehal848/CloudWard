@@ -2,7 +2,7 @@
   "budgets": [
     {
       "project_id": "lab-ml",
-      "monthly_budget": 500.0,
+      "monthly_budget": 1000.0,
       "owner_name": "Maya Lin",
       "owner_email": "maya.lin@example.edu",
       "sms_enabled": true,
@@ -14,7 +14,7 @@
     },
     {
       "project_id": "club-web",
-      "monthly_budget": 200.0,
+      "monthly_budget": 2000.0,
       "owner_name": "Devon Patel",
       "owner_email": "devon.patel@example.edu",
       "sms_enabled": false,
@@ -38,7 +38,7 @@
     },
     {
       "project_id": "student-api",
-      "monthly_budget": 150.0,
+      "monthly_budget": 750.0,
       "owner_name": "Sam Rivera",
       "owner_email": "sam.rivera@example.edu",
       "sms_enabled": false,
@@ -49,5 +49,93 @@
       ]
     }
   ],
-  "history": []
+  "history": [
+    {
+      "project_id": "club-web",
+      "who": "finops-admin",
+      "when": "2026-12-12T08:01:38.451457+00:00",
+      "old": {
+        "project_id": "club-web",
+        "monthly_budget": 200.0,
+        "owner_name": "Devon Patel",
+        "owner_email": "devon.patel@example.edu",
+        "sms_enabled": false,
+        "thresholds": [
+          50.0,
+          80.0,
+          100.0
+        ]
+      },
+      "new": {
+        "project_id": "club-web",
+        "monthly_budget": 2000.0,
+        "owner_name": "Devon Patel",
+        "owner_email": "devon.patel@example.edu",
+        "sms_enabled": false,
+        "thresholds": [
+          50.0,
+          80.0,
+          100.0
+        ]
+      }
+    },
+    {
+      "project_id": "lab-ml",
+      "who": "finops-admin",
+      "when": "2026-12-12T08:24:15.300266+00:00",
+      "old": {
+        "project_id": "lab-ml",
+        "monthly_budget": 500.0,
+        "owner_name": "Maya Lin",
+        "owner_email": "maya.lin@example.edu",
+        "sms_enabled": true,
+        "thresholds": [
+          50.0,
+          80.0,
+          100.0
+        ]
+      },
+      "new": {
+        "project_id": "lab-ml",
+        "monthly_budget": 1000.0,
+        "owner_name": "Maya Lin",
+        "owner_email": "maya.lin@example.edu",
+        "sms_enabled": true,
+        "thresholds": [
+          50.0,
+          80.0,
+          100.0
+        ]
+      }
+    },
+    {
+      "project_id": "student-api",
+      "who": "finops-admin",
+      "when": "2026-12-12T08:25:09.477121+00:00",
+      "old": {
+        "project_id": "student-api",
+        "monthly_budget": 150.0,
+        "owner_name": "Sam Rivera",
+        "owner_email": "sam.rivera@example.edu",
+        "sms_enabled": false,
+        "thresholds": [
+          50.0,
+          80.0,
+          100.0
+        ]
+      },
+      "new": {
+        "project_id": "student-api",
+        "monthly_budget": 750.0,
+        "owner_name": "Sam Rivera",
+        "owner_email": "sam.rivera@example.edu",
+        "sms_enabled": false,
+        "thresholds": [
+          50.0,
+          80.0,
+          100.0
+        ]
+      }
+    }
+  ]
 }

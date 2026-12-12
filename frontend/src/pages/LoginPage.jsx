@@ -11,8 +11,8 @@ export default function LoginPage() {
   const redirectTo = location.state?.from || '/admin';
 
   const isAwsMode = runtimeMode === 'aws';
-  const isLocalDemoEnabled = import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true';
   const isConfigError = runtimeMode === 'error';
+  const isLocalDemoEnabled = runtimeMode === 'local';
   const [email, setEmail] = useState(auth.signedIn && auth.email ? auth.email : 'viewer@campuslab.edu');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState(auth.signedIn ? auth.role : 'Viewer');

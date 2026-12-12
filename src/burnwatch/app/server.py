@@ -71,6 +71,18 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
     """Create a request handler class bound to `base_dir`."""
 
     class CloudWardHandler(BaseHTTPRequestHandler):
+        def _write_safe(self, body: bytes) -> None:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
+
+        def handle(self) -> None:
+            try:
+                super().handle()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
+
         def _send_json(self, status: int, payload: Any) -> None:
             body = json.dumps(payload, indent=2).encode("utf-8")
             self.send_response(status)
@@ -78,14 +90,14 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            self._write_safe(body)
 
         def _send_bytes(self, status: int, content_type: str, body: bytes) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            self._write_safe(body)
 
         def _send_text(self, status: int, content_type: str, text: str) -> None:
             self._send_bytes(status, content_type, text.encode("utf-8"))
