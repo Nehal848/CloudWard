@@ -9,9 +9,9 @@ import { formatCurrency, formatPct, tierBadgeClass } from '../utils/formatters';
 
 const PROBLEM_DATA = {
   day18: {
-    note: 'Sample Day 18 scenario: lab-ml escalated to CRIT (forecast) on $687 projection. One alert sent to Maya Lin.',
+    note: 'Sample Day 18 scenario: lab-ml escalated to CRIT (fc) on $687 projection. One alert sent to Maya Lin.',
     rows: [
-      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT (forecast) · Alert sent', badgeClass: 'bg-critBg border-critBorder text-critText', barColor: '#991B1B' },
+      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT (fc) · Alert sent', badgeClass: 'bg-critBg border-critBorder text-critText', barColor: '#991B1B' },
       { name: 'research-hpc', owner: 'priya.nair@example.edu', spend: '$560 / $1000', pct: 0.56, badge: 'WATCH', badgeClass: 'bg-warnBg border-warnBorder text-warnText', barColor: '#B45309' },
       { name: 'club-web', owner: 'devon.patel@example.edu', spend: '$68 / $200', pct: 0.34, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
       { name: 'unassigned', owner: 'finops@example.edu', spend: '$48', pct: 0.14, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
@@ -20,7 +20,7 @@ const PROBLEM_DATA = {
   day19: {
     note: 'Sample Day 19 scenario: lab-ml remains at FORECAST_CRIT. State store suppressed repeat email while updating cost driver summaries.',
     rows: [
-      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT (forecast) · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0B2259' },
+      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT (fc) · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0B2259' },
       { name: 'research-hpc', owner: 'priya.nair@example.edu', spend: '$592 / $1000', pct: 0.592, badge: 'WATCH · Deduplicated', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#B45309' },
       { name: 'club-web', owner: 'devon.patel@example.edu', spend: '$72 / $200', pct: 0.36, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
       { name: 'unassigned', owner: 'finops@example.edu', spend: '$51', pct: 0.15, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },

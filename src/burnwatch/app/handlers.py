@@ -813,6 +813,15 @@ def config_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
             },
         }
 
+    if method == "POST":
+        try:
+            created = container.rule_store.create_budget(body, actor)
+            return {"statusCode": 201, "body": created.to_dict()}
+        except FileExistsError as exc:
+            return {"statusCode": 409, "body": {"error": str(exc)}}
+        except ValueError as exc:
+            return {"statusCode": 400, "body": {"error": str(exc)}}
+
     if method == "PUT":
         if not project_id:
             return {"statusCode": 400, "body": {"error": "project_id is required"}}

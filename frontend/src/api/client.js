@@ -346,6 +346,16 @@ export async function getBudgets(token, options = {}) {
   return assertArrayField(data, 'budgets', 'budgets');
 }
 
+export async function createBudget(token, payload, options = {}) {
+  const data = await apiRequest('/api/budgets', {
+    ...options,
+    method: 'POST',
+    token,
+    body: payload,
+  });
+  return data;
+}
+
 export async function updateBudget(token, projectId, payload, options = {}) {
   const data = await apiRequest(`/api/budgets/${encodeURIComponent(projectId)}`, {
     ...options,

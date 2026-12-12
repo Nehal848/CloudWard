@@ -12,6 +12,7 @@ import IntelligencePage from './pages/IntelligencePage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 import OverviewPage from './pages/OverviewPage';
+import ProjectDetailPage from './pages/ProjectDetailPage';
 import SimulatorPage from './pages/SimulatorPage';
 
 function ScrollToTop() {
@@ -56,6 +57,7 @@ export default function App() {
               <Route path="/" element={<OverviewPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
+              <Route path="/projects/:projectId" element={<RequireAuth><ProjectDetailPage /></RequireAuth>} />
               <Route path="/alerts" element={<RequireAuth><AlertsPage /></RequireAuth>} />
               <Route path="/finops" element={<RequireAuth><FinOpsPage /></RequireAuth>} />
               <Route path="/intelligence" element={<RequireAuth><IntelligencePage /></RequireAuth>} />

@@ -57,7 +57,7 @@ test('Admin mappers preserve null/zero forecasts, FORECAST_CRIT, and fractional 
     monthly_budget: 500,
     actual_tier: 'WARN',
     effective_tier: 'FORECAST_CRIT',
-    display_tier: 'CRIT (forecast)',
+    display_tier: 'CRIT (fc)',
     forecast_spend: 686.67,
   });
   const critRow = mapAdminProjectRow({
@@ -70,7 +70,7 @@ test('Admin mappers preserve null/zero forecasts, FORECAST_CRIT, and fractional 
     forecast_spend: 266.67,
   });
   assert.equal(fcCritRow.effectiveTier, 'FORECAST_CRIT');
-  assert.equal(fcCritRow.displayTier, 'CRIT (forecast)');
+  assert.equal(fcCritRow.displayTier, 'CRIT (fc)');
   assert.equal(critRow.effectiveTier, 'CRIT');
   assert.equal(filterAdminProjects([fcCritRow, critRow], 'FORECAST_CRIT', '').length, 1);
   assert.equal(filterAdminProjects([fcCritRow, critRow], 'CRIT', '').length, 1);
@@ -99,7 +99,7 @@ test('Simulator mirrors MIN_FORECAST_DAYS=7, unrounded thresholds, and compute_b
   // 248 / 500 = 49.6% -> OK (not rounded up to 50% WATCH), forecast (248/7)*30 = 1062.86 >= 100% -> FORECAST_CRIT
   assert.equal(day7.actualTier, 'OK');
   assert.equal(day7.tier, 'FORECAST_CRIT');
-  assert.equal(day7.displayTier, 'CRIT (forecast)');
+  assert.equal(day7.displayTier, 'CRIT (fc)');
   assert.equal(day7.fpInput, 'lab-ml|2026-11');
   assert.equal(formatPct(49.6), '49.6%');
 });
