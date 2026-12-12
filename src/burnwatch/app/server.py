@@ -249,6 +249,27 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            if parsed.path == "/api/budgets":
+                identity = self._authenticate(require_write=True)
+                if not identity:
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                try:
+                    body = json.loads(raw_body)
+                except json.JSONDecodeError:
+                    self._send_json(400, {"error": "Invalid JSON body"})
+                    return
+                resp = config_handler(
+                    {
+                        "method": "POST",
+                        "body": body,
+                        "actor": identity["user"],
+                        "base_dir": base_dir,
+                    }
+                )
+                self._send_json(resp["statusCode"], resp["body"])
+                return
             if parsed.path != "/api/run-check":
                 self._send_json(404, {"error": "Not found"})
                 return

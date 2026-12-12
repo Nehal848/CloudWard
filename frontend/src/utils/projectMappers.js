@@ -6,7 +6,7 @@
 export const ADMIN_TIER_FILTERS = [
   { id: 'ALL', label: 'All' },
   { id: 'CRIT', label: 'Crit (actual)' },
-  { id: 'FORECAST_CRIT', label: 'Crit (forecast)' },
+  { id: 'FORECAST_CRIT', label: 'CRIT (fc)' },
   { id: 'WARN', label: 'Warn' },
   { id: 'WATCH', label: 'Watch' },
   { id: 'OK', label: 'OK' },
@@ -20,7 +20,7 @@ export function mapAdminProjectRow(project, rule = {}) {
   const effectiveTier = project.effective_tier || 'OK';
   const displayTier =
     project.display_tier ||
-    (effectiveTier === 'FORECAST_CRIT' ? 'CRIT (forecast)' : effectiveTier);
+    (effectiveTier === 'FORECAST_CRIT' ? 'CRIT (fc)' : effectiveTier);
 
   return {
     tag: project.project_id,

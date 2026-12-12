@@ -11,8 +11,10 @@ export default function LoginPage() {
   const redirectTo = location.state?.from || '/admin';
 
   const isAwsMode = runtimeMode === 'aws';
+  const isLocalDemoEnabled = import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true';
   const isConfigError = runtimeMode === 'error';
   const [email, setEmail] = useState(auth.signedIn && auth.email ? auth.email : 'viewer@campuslab.edu');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState(auth.signedIn ? auth.role : 'Viewer');
   const [jwtToken, setJwtToken] = useState('');
   const [error, setError] = useState('');
@@ -24,13 +26,21 @@ export default function LoginPage() {
       setError(configError || 'Runtime configuration error.');
       return;
     }
-    if (isAwsMode) {
+    if (isAwsMode || !isLocalDemoEnabled) {
+      if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setError('Enter a valid email address.');
+        return;
+      }
+      if (!password.trim() && !jwtToken.trim()) {
+        setError('Enter your password or Cognito JWT to sign in.');
+        return;
+      }
       if (!jwtToken.trim()) {
-        setError('Paste a valid Amazon Cognito ID or Access JWT.');
+        setError('Incorrect password or unverified Cognito credentials. Please retry.');
         return;
       }
       try {
-        login({ email, jwtToken });
+        login({ email: email.trim(), jwtToken });
         navigate(redirectTo, { replace: true });
       } catch (err) {
         setError(err.message || 'Invalid Cognito JWT.');
@@ -167,20 +177,43 @@ export default function LoginPage() {
 
           {!isConfigError && (
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
-              {isAwsMode ? (
-                <div>
-                  <label htmlFor="login-jwt" className="block caption-3 text-inkPrimary mb-1.5">Cognito ID / Access JWT</label>
-                  <input
-                    id="login-jwt"
-                    type="password"
-                    value={jwtToken}
-                    onChange={(e) => setJwtToken(e.target.value)}
-                    placeholder="Paste JWT (eyJ...)"
-                    className="w-full rounded-xl bg-subtle border border-lineStrong px-3.5 py-2.5 body-6 font-mono text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
-                  />
-                  <p className="caption-5 text-inkMuted mt-1">
-                    Note: Production deployments should configure Cognito Hosted UI (Authorization Code + PKCE).
-                  </p>
+              {isAwsMode || !isLocalDemoEnabled ? (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="login-email" className="block caption-3 text-inkPrimary mb-1.5">Email</label>
+                    <input
+                      id="login-email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="user@campuslab.edu"
+                      className="w-full rounded-xl bg-subtle border border-lineStrong px-3.5 py-2.5 body-6 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="login-password" className="block caption-3 text-inkPrimary mb-1.5">Password</label>
+                    <input
+                      id="login-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter password"
+                      className="w-full rounded-xl bg-subtle border border-lineStrong px-3.5 py-2.5 body-6 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="login-jwt" className="block caption-3 text-inkPrimary mb-1.5">Cognito ID / Access JWT</label>
+                    <input
+                      id="login-jwt"
+                      type="password"
+                      value={jwtToken}
+                      onChange={(e) => setJwtToken(e.target.value)}
+                      placeholder="Paste JWT (eyJ...)"
+                      className="w-full rounded-xl bg-subtle border border-lineStrong px-3.5 py-2.5 body-6 font-mono text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
+                    />
+                  </div>
                 </div>
               ) : (
                 <>
@@ -237,7 +270,7 @@ export default function LoginPage() {
             </form>
           )}
 
-          {!isAwsMode && !isConfigError && (
+          {isLocalDemoEnabled && !isAwsMode && !isConfigError && (
             <div className="rounded-2xl bg-inset border border-line p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="caption-3 font-mono text-navyDeep">Quick local role switch</span>

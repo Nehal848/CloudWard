@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getBudgets, getProjects, runCheck, updateBudget } from '../api/client';
+import { createBudget, getBudgets, getProjects, runCheck, updateBudget } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { cardMotionProps } from '../utils/cardMotion';
 import { formatBudget, formatCurrency, formatTimestamp, tierBadgeClass } from '../utils/formatters';
@@ -29,6 +29,7 @@ export default function AdminPage() {
   const [banner, setBanner] = useState({ text: '', isError: false });
 
   const [editTag, setEditTag] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
   const [owner, setOwner] = useState('');
   const [budget, setBudget] = useState('');
   const [watch, setWatch] = useState(50);
@@ -58,6 +59,7 @@ export default function AdminPage() {
 
   const resetForm = useCallback(() => {
     setEditTag('');
+    setIsCreating(false);
     setOwner('');
     setBudget('');
     setWatch(50);
@@ -127,10 +129,23 @@ export default function AdminPage() {
   const breachCount = countActiveBreaches(projects);
   const totalBudgetCap = projects.reduce((acc, p) => acc + Number(p.budget || 0), 0);
   const filtered = filterAdminProjects(projects, filterTier, search);
-  const isEditing = Boolean(editTag);
+  const isEditing = Boolean(editTag) && !isCreating;
+  const isFormActive = isEditing || isCreating;
+
+  function handleStartCreate() {
+    setIsCreating(true);
+    setEditTag('');
+    setOwner('');
+    setBudget('');
+    setWatch(50);
+    setWarn(80);
+    setCrit(100);
+    setFormError('');
+  }
 
   function handleEdit(p) {
     if (!p) return;
+    setIsCreating(false);
     setEditTag(p.tag);
     setOwner(p.owner);
     setBudget(p.budget !== null ? String(p.budget) : '');
@@ -165,8 +180,13 @@ export default function AdminPage() {
       setFormError('Backend API is disconnected. Retry loading live data first.');
       return;
     }
-    if (!isEditing) {
-      setFormError('Select Edit on an existing project row before saving.');
+    if (!isFormActive) {
+      setFormError('Click Add Budget Rule or select Edit on a project row before saving.');
+      return;
+    }
+    const targetTag = editTag.trim();
+    if (isCreating && !targetTag) {
+      setFormError('Enter a project tag (e.g. research-ai) for the new budget rule.');
       return;
     }
     if (!isFinOps) {
@@ -193,18 +213,32 @@ export default function AdminPage() {
     setFormError('');
     setSaving(true);
     try {
-      const updated = await updateBudget(activeToken, editTag, {
-        monthly_budget: numBudget,
-        owner_email: cleanOwner,
-        thresholds: [watch, warn, crit],
-      });
-      await fetchLive();
-      resetForm();
-      showBanner(
-        `Saved ${updated.project_id} budget (${formatBudget(updated.monthly_budget)}) and refreshed from backend.`
-      );
+      if (isCreating) {
+        const created = await createBudget(activeToken, {
+          project_id: targetTag,
+          monthly_budget: numBudget,
+          owner_email: cleanOwner,
+          thresholds: [watch, warn, crit],
+        });
+        await fetchLive();
+        resetForm();
+        showBanner(
+          `Created ${created.project_id} budget (${formatBudget(created.monthly_budget)}) and refreshed from backend.`
+        );
+      } else {
+        const updated = await updateBudget(activeToken, editTag, {
+          monthly_budget: numBudget,
+          owner_email: cleanOwner,
+          thresholds: [watch, warn, crit],
+        });
+        await fetchLive();
+        resetForm();
+        showBanner(
+          `Saved ${updated.project_id} budget (${formatBudget(updated.monthly_budget)}) and refreshed from backend.`
+        );
+      }
     } catch (err) {
-      setFormError(err?.message || 'Failed to update budget rule.');
+      setFormError(err?.message || (isCreating ? 'Failed to create budget rule.' : 'Failed to update budget rule.'));
     } finally {
       setSaving(false);
     }
@@ -236,29 +270,25 @@ export default function AdminPage() {
                 : 'API Disconnected'}
             </span>
           </div>
-          <Link to="/login" className="btn-secondary button-sm">
-            {auth.signedIn ? 'Switch user' : 'Sign in'}
-          </Link>
-          {auth.signedIn && (
-            <button type="button" onClick={logout} className="btn-secondary button-sm">
-              Sign out
-            </button>
+          {isFinOps && (
+            <>
+              <input
+                type="date"
+                aria-label="Evaluation date"
+                value={asOf}
+                onChange={(e) => setAsOf(e.target.value)}
+                className="rounded-xl bg-card border border-line px-3 py-2 caption-4 font-mono text-navyDeep"
+              />
+              <button
+                type="button"
+                disabled={!apiConnected || runningCheck}
+                onClick={handleRunCheck}
+                className="btn-primary button-sm disabled:opacity-45"
+              >
+                {runningCheck ? 'Running...' : 'Run check'}
+              </button>
+            </>
           )}
-          <input
-            type="date"
-            aria-label="Evaluation date"
-            value={asOf}
-            onChange={(e) => setAsOf(e.target.value)}
-            className="rounded-xl bg-card border border-line px-3 py-2 caption-4 font-mono text-navyDeep"
-          />
-          <button
-            type="button"
-            disabled={!apiConnected || !isFinOps || runningCheck}
-            onClick={handleRunCheck}
-            className="btn-primary button-sm disabled:opacity-45"
-          >
-            {runningCheck ? 'Running...' : 'Run check'}
-          </button>
         </div>
       </header>
 
@@ -339,7 +369,7 @@ export default function AdminPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section {...cardMotionProps} className="cloud-hover-card lg:col-span-8 bg-card border border-line rounded-2xl p-6 space-y-5">
+        <section {...cardMotionProps} className={`cloud-hover-card ${isFinOps ? 'lg:col-span-8' : 'lg:col-span-12'} bg-card border border-line rounded-2xl p-6 space-y-5`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter projects by tier">
               {ADMIN_TIER_FILTERS.map((t) => (
@@ -358,14 +388,26 @@ export default function AdminPage() {
               ))}
             </div>
 
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search project or owner"
-              aria-label="Search project or owner"
-              className="rounded-lg bg-subtle border border-lineStrong px-3 py-1.5 caption-2 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt w-full sm:w-56"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search project or owner"
+                aria-label="Search project or owner"
+                className="rounded-lg bg-subtle border border-lineStrong px-3 py-1.5 caption-2 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt w-full sm:w-56"
+              />
+              {isFinOps && (
+                <button
+                  type="button"
+                  disabled={!apiConnected}
+                  onClick={handleStartCreate}
+                  className="btn-primary button-sm shrink-0 disabled:opacity-45"
+                >
+                  Add Budget Rule
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Compact mobile cards prevent hidden Tier / Driver / Edit columns on narrow screens */}
@@ -392,7 +434,9 @@ export default function AdminPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-navyDeep font-semibold truncate">{p.tag}</div>
+                        <Link to={`/projects/${encodeURIComponent(p.tag)}`} className="text-navyDeep font-semibold truncate block hover:text-cobalt hover:underline">
+                          {p.tag}
+                        </Link>
                         <div className="caption-5 text-inkMuted font-sans truncate">{p.owner}</div>
                       </div>
                       <span className={`shrink-0 px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(p.effectiveTier)}`}>
@@ -413,13 +457,15 @@ export default function AdminPage() {
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-line/70 caption-5">
                       <span className="text-navyBright truncate">Driver: {p.driver}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(p)}
-                        className="btn-secondary button-xsm px-2.5 py-1 shrink-0"
-                      >
-                        {rowEditing ? 'Editing' : 'Edit'}
-                      </button>
+                      {isFinOps && (
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(p)}
+                          className="btn-secondary button-xsm px-2.5 py-1 shrink-0"
+                        >
+                          {rowEditing ? 'Editing' : 'Edit'}
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -436,7 +482,7 @@ export default function AdminPage() {
                   <th className="py-2.5 pr-3">Spend / Forecast</th>
                   <th className="py-2.5 pr-3">Tier</th>
                   <th className="py-2.5 pr-3">Driver</th>
-                  <th className="py-2.5 text-right">Action</th>
+                  {isFinOps && <th className="py-2.5 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="caption-2 font-mono">
@@ -467,7 +513,9 @@ export default function AdminPage() {
                         className={`border-b border-line last:border-b-0 ${rowEditing ? 'bg-inset/60' : ''}`}
                       >
                         <td className="py-3 pr-3">
-                          <div className="text-navyDeep font-semibold">{p.tag}</div>
+                          <Link to={`/projects/${encodeURIComponent(p.tag)}`} className="text-navyDeep font-semibold hover:text-cobalt hover:underline">
+                            {p.tag}
+                          </Link>
                           <div className="caption-5 text-inkMuted font-sans">{p.owner}</div>
                         </td>
                         <td className="py-3 pr-3 text-navyDeep">{formatBudget(p.budget)}</td>
@@ -480,15 +528,17 @@ export default function AdminPage() {
                           </span>
                         </td>
                         <td className="py-3 pr-3 text-navyBright">{p.driver}</td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(p)}
-                            className="btn-secondary button-xsm px-2 py-1"
-                          >
-                            {rowEditing ? 'Editing' : 'Edit'}
-                          </button>
-                        </td>
+                        {isFinOps && (
+                          <td className="py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(p)}
+                              className="btn-secondary button-xsm px-2 py-1"
+                            >
+                              {rowEditing ? 'Editing' : 'Edit'}
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })
@@ -498,23 +548,18 @@ export default function AdminPage() {
           </div>
         </section>
 
-        <section {...cardMotionProps} className="cloud-hover-card lg:col-span-4 bg-card border border-line rounded-2xl p-6 space-y-4">
+        {isFinOps && (
+          <section {...cardMotionProps} className="cloud-hover-card lg:col-span-4 bg-card border border-line rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="title-2 text-inkPrimary">
-              {isEditing ? `Edit ${editTag}` : 'Edit project budget'}
+              {isCreating ? 'Add project budget rule' : isEditing ? `Edit ${editTag}` : 'Budget rule editor'}
             </h2>
-            {isEditing && (
+            {isFormActive && (
               <button type="button" onClick={resetForm} className="caption-4 text-cobalt hover:underline">
                 Cancel
               </button>
             )}
           </div>
-
-          {!isEditing && (
-            <p className="caption-2 text-inkSecondary rounded-lg bg-inset border border-line p-3">
-              Select <strong>Edit</strong> on any existing project row to update its budget rule. Creating new project rules via UI is disabled until backend POST support is added.
-            </p>
-          )}
 
           <form onSubmit={handleSubmit} noValidate className="space-y-3">
             <div>
@@ -524,12 +569,21 @@ export default function AdminPage() {
               <input
                 id="admin-tag"
                 type="text"
+                list="eligible-projects-list"
                 value={editTag}
-                readOnly
-                disabled
-                placeholder="Select a project row to edit"
-                className="w-full rounded-lg bg-inset border border-lineStrong px-3 py-2 body-6 font-mono text-inkSecondary opacity-80 cursor-not-allowed"
+                onChange={(e) => setEditTag(e.target.value)}
+                disabled={!isCreating || !isFinOps || saving}
+                placeholder={isCreating ? 'Select or enter project tag' : 'Select a project row or Add Budget Rule'}
+                className="w-full rounded-lg bg-inset border border-line px-3 py-2 body-6 font-mono text-inkPrimary disabled:opacity-70"
               />
+              <datalist id="eligible-projects-list">
+                {untaggedDrivers
+                  .map((d) => d.project_id)
+                  .filter((id) => id && !projects.some((p) => p.tag === id))
+                  .map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+              </datalist>
               {isEditing && (
                 <p className="caption-5 text-inkMuted mt-1">
                   Existing project identifier cannot be modified on update.
@@ -542,7 +596,7 @@ export default function AdminPage() {
                 id="admin-owner"
                 type="email"
                 value={owner}
-                disabled={!isEditing || !isFinOps || saving}
+                disabled={!isFormActive || !isFinOps || saving}
                 onChange={(e) => setOwner(e.target.value)}
                 placeholder="owner@example.edu"
                 className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 text-inkPrimary placeholder:text-inkMuted disabled:opacity-55"
@@ -556,7 +610,7 @@ export default function AdminPage() {
                 min="0.01"
                 step="0.01"
                 value={budget}
-                disabled={!isEditing || !isFinOps || saving}
+                disabled={!isFormActive || !isFinOps || saving}
                 onChange={(e) => setBudget(e.target.value)}
                 placeholder="500"
                 className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 font-mono text-inkPrimary placeholder:text-inkMuted disabled:opacity-55"
@@ -569,7 +623,7 @@ export default function AdminPage() {
                   id="admin-watch"
                   type="number"
                   value={watch}
-                  disabled={!isEditing || !isFinOps || saving}
+                  disabled={!isFormActive || !isFinOps || saving}
                   onChange={(e) => setWatch(Number(e.target.value))}
                   min="1"
                   max="90"
@@ -582,7 +636,7 @@ export default function AdminPage() {
                   id="admin-warn"
                   type="number"
                   value={warn}
-                  disabled={!isEditing || !isFinOps || saving}
+                  disabled={!isFormActive || !isFinOps || saving}
                   onChange={(e) => setWarn(Number(e.target.value))}
                   min="2"
                   max="99"
@@ -595,7 +649,7 @@ export default function AdminPage() {
                   id="admin-crit"
                   type="number"
                   value={crit}
-                  disabled={!isEditing || !isFinOps || saving}
+                  disabled={!isFormActive || !isFinOps || saving}
                   onChange={(e) => setCrit(Number(e.target.value))}
                   min="3"
                   max="500"
@@ -608,13 +662,14 @@ export default function AdminPage() {
             </p>
             <button
               type="submit"
-              disabled={!apiConnected || !isEditing || !isFinOps || saving}
+              disabled={!apiConnected || !isFormActive || !isFinOps || saving}
               className="w-full btn-primary button-sm disabled:opacity-45"
             >
-              {saving ? 'Saving to backend...' : 'Save budget rule'}
+              {saving ? 'Saving to backend...' : isCreating ? 'Create budget rule' : 'Save budget rule'}
             </button>
           </form>
         </section>
+        )}
       </div>
 
       <section {...cardMotionProps} className="cloud-hover-card bg-card border border-lineStrong rounded-2xl p-6 space-y-4">
@@ -622,12 +677,38 @@ export default function AdminPage() {
           <div>
             <h2 className="title-2 text-inkPrimary">Unassigned spend visibility</h2>
             <p className="body-6 text-inkSecondary">
-              Read-only view of CUR line items missing a tracked user:Project tag. Remediate tags directly in AWS Billing or IaC templates.
+              {isFinOps
+                ? 'CUR line items missing a tracked user:Project tag. Remediate tags in AWS Billing/IaC or edit unassigned budget rules.'
+                : 'Read-only view of CUR line items missing a tracked user:Project tag. Remediate tags directly in AWS Billing or IaC templates.'}
             </p>
           </div>
-          <span className="px-3 py-1 rounded-lg bg-warnBg border border-warnBorder caption-3 font-mono text-warnText">
-            {apiConnected ? `${formatCurrency(unassignedSpend)} unassigned` : 'Unavailable'}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-lg bg-warnBg border border-warnBorder caption-3 font-mono text-warnText">
+              {apiConnected ? `${formatCurrency(unassignedSpend)} unassigned` : 'Unavailable'}
+            </span>
+            {isFinOps && apiConnected && (
+              <button
+                type="button"
+                onClick={() => {
+                  const existing = projects.find((p) => p.tag === 'unassigned');
+                  handleEdit(
+                    existing || {
+                      tag: 'unassigned',
+                      owner: '',
+                      budget: 0,
+                      watch: 50,
+                      warn: 80,
+                      crit: 100,
+                    }
+                  );
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="btn-secondary button-xsm px-2.5 py-1"
+              >
+                Edit
+              </button>
+            )}
+          </div>
         </div>
 
         {!apiConnected ? (
@@ -648,6 +729,7 @@ export default function AdminPage() {
         )}
       </section>
 
+      {isFinOps && (
       <section {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -687,6 +769,7 @@ export default function AdminPage() {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

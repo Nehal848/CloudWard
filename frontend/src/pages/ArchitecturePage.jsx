@@ -65,6 +65,49 @@ export default function ArchitecturePage() {
       </header>
 
       <section className="space-y-6">
+        <div className="space-y-2">
+          <h2 className="heading-4 text-inkPrimary">Role-based access &amp; navigation flow</h2>
+          <p className="body-6 text-inkSecondary">
+            Landing &rarr; Login &rarr; Role check (Cognito group) &rarr; Dashboard. Green views are available to all signed-in users; purple actions are FinOps-only and enforced with HTTP 403 on the server.
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-card border border-line p-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-center gap-4 text-center font-mono caption-4">
+            <div className="rounded-xl bg-inset border border-line px-4 py-2.5 text-navyDeep">Overview (/)</div>
+            <span className="text-inkMuted">&rarr;</span>
+            <div className="rounded-xl bg-inset border border-line px-4 py-2.5 text-navyDeep">Login (/login)</div>
+            <span className="text-inkMuted">&rarr;</span>
+            <div className="rounded-xl bg-watchBg border border-watchBorder px-4 py-2.5 text-watchText">
+              Role check (Cognito group: Viewer / FinOps)
+            </div>
+            <span className="text-inkMuted">&rarr;</span>
+            <div className="rounded-xl bg-calmBg border border-calmBorder px-4 py-2.5 text-calmText font-semibold">Dashboard</div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 font-mono caption-4">
+            <div className="rounded-xl bg-calmBg/60 border border-calmBorder p-4 space-y-2">
+              <div className="title-4 text-calmText">All signed-in users (Viewer + FinOps)</div>
+              <ul className="space-y-1 text-inkSecondary caption-5">
+                <li>• Dashboard (/), Project detail (/projects/:id)</li>
+                <li>• Alerts (/alerts, tier filter) &amp; Alert summary (drivers, fingerprint, owner)</li>
+                <li>• Unassigned spend (read-only), Budgets (/admin read-only)</li>
+                <li>• FinOps Insights (/finops), Architecture, Simulator, Docs</li>
+              </ul>
+            </div>
+            <div className="rounded-xl bg-watchBg/70 border border-watchBorder p-4 space-y-2">
+              <div className="title-4 text-watchText">FinOps only (hidden from Viewer · 403 enforced)</div>
+              <ul className="space-y-1 text-inkSecondary caption-5">
+                <li>• Budgets: Edit budgets, thresholds, unassigned-spend ownership &amp; Change history</li>
+                <li>• Run check (date picker + manual evaluation)</li>
+                <li>• Cost Intelligence: Acknowledge, Dismiss &amp; Reopen recommendations</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div role="tablist" aria-label="Pipeline phase filters" className="flex flex-wrap items-center gap-2">
             {PHASES.map((p) => {

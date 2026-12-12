@@ -52,7 +52,7 @@ export function evaluateSimulationState({
       ? 'FORECAST_CRIT'
       : actualTier;
 
-  const displayTier = effectiveTier === 'FORECAST_CRIT' ? 'CRIT (forecast)' : effectiveTier;
+  const displayTier = effectiveTier === 'FORECAST_CRIT' ? 'CRIT (fc)' : effectiveTier;
 
   const ranked = [
     { name: 'EC2', cost: ec2 },

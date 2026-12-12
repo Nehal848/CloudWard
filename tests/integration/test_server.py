@@ -149,9 +149,40 @@ def test_server_endpoints_and_role_checks(sample_workspace: Path) -> None:
     assert status == 200
     assert updated["monthly_budget"] == 650.0
 
+    # POST /api/budgets: Viewer 403, FinOps 201 Created, duplicate 409 Conflict
+    status, _, _ = _dispatch(
+        handler_cls,
+        "POST",
+        "/api/budgets",
+        token="viewer-token",
+        body={"project_id": "new-proj", "monthly_budget": 300, "owner_email": "owner@example.edu"},
+    )
+    assert status == 403
+
+    status, _, created = _dispatch(
+        handler_cls,
+        "POST",
+        "/api/budgets",
+        token="finops-token",
+        body={"project_id": "new-proj", "monthly_budget": 300, "owner_email": "owner@example.edu"},
+    )
+    assert status == 201
+    assert created["project_id"] == "new-proj"
+    assert created["monthly_budget"] == 300.0
+
+    status, _, dup_err = _dispatch(
+        handler_cls,
+        "POST",
+        "/api/budgets",
+        token="finops-token",
+        body={"project_id": "new-proj", "monthly_budget": 400, "owner_email": "owner@example.edu"},
+    )
+    assert status == 409
+    assert "already exists" in dup_err["error"]
+
     status, _, budgets_res = _dispatch(handler_cls, "GET", "/api/budgets", token="viewer-token")
     assert status == 200
-    assert len(budgets_res["history"]) == 1
+    assert len(budgets_res["history"]) == 2
     assert budgets_res["history"][0]["who"] == "finops-admin"
 
 

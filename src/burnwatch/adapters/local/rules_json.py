@@ -102,6 +102,41 @@ class JsonRuleStore(RuleStore):
                     return new_budget
         raise KeyError(f"Budget not found for project: {project_id}")
 
+    def create_budget(self, payload: dict[str, Any], actor: str) -> Budget:
+        project_id = str(payload.get("project_id") or "").strip()
+        if not project_id:
+            raise ValueError("project_id is required")
+        if "monthly_budget" not in payload:
+            raise ValueError("monthly_budget is required")
+        validate_budget_payload(payload)
+        with self._lock:
+            data = self._read_raw()
+            for item in data["budgets"]:
+                if item.get("project_id") == project_id:
+                    raise FileExistsError(f"Budget rule already exists for project: {project_id}")
+            new_budget = Budget.from_dict(
+                {
+                    "project_id": project_id,
+                    "monthly_budget": payload["monthly_budget"],
+                    "owner_name": payload.get("owner_name", ""),
+                    "owner_email": payload.get("owner_email", ""),
+                    "sms_enabled": bool(payload.get("sms_enabled", False)),
+                    "thresholds": payload.get("thresholds", [50, 80, 100]),
+                }
+            )
+            data["budgets"].append(new_budget.to_dict())
+            data["history"].append(
+                {
+                    "project_id": project_id,
+                    "who": actor,
+                    "when": datetime.now(timezone.utc).isoformat(),
+                    "old": None,
+                    "new": new_budget.to_dict(),
+                }
+            )
+            self._write_raw(data)
+            return new_budget
+
     def get_history(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._read_raw()["history"])

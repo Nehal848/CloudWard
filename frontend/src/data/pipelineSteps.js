@@ -51,6 +51,6 @@ export const PIPELINE_STEPS = [
     num: '09', phase: '3', title: 'Notifies & archives', service: 'Amazon SNS, SES, and S3',
     desc: 'SES/SNS notifies the project owner, retryable failures preserve PENDING status, and breach summaries archive to S3.',
     input: 'Owner email, forecast metrics, ranked drivers', output: 'Alert delivered (SENT) and JSON summary saved to S3',
-    label: 'SES alert and S3 archive', code: '{\n  "to": "maya.lin@example.edu",\n  "display_tier": "CRIT (forecast)",\n  "driver": "EC2 $236",\n  "archive": "s3://cloudward-summaries/2026-11-18_lab-ml.json"\n}',
+    label: 'SES alert and S3 archive', code: '{\n  "to": "maya.lin@example.edu",\n  "display_tier": "CRIT (fc)",\n  "driver": "EC2 $236",\n  "archive": "s3://cloudward-summaries/2026-11-18_lab-ml.json"\n}',
   },
 ];
