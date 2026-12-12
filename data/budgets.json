@@ -2,7 +2,7 @@
   "budgets": [
     {
       "project_id": "lab-ml",
-      "monthly_budget": 400.0,
+      "monthly_budget": 500.0,
       "owner_name": "Maya Lin",
       "owner_email": "maya.lin@example.edu",
       "sms_enabled": true,
@@ -49,44 +49,5 @@
       ]
     }
   ],
-  "history": [
-    {
-      "project_id": "lab-ml",
-      "who": "finops-admin",
-      "when": "2026-12-12T02:41:33.765802+00:00",
-      "old": {
-        "project_id": "lab-ml",
-        "monthly_budget": 500.0,
-        "owner_name": "Maya Lin",
-        "owner_email": "maya.lin@example.edu",
-        "sms_enabled": true,
-        "thresholds": [
-          50.0,
-          80.0,
-          100.0
-        ]
-      },
-      "new": {
-        "project_id": "lab-ml",
-        "monthly_budget": 400.0,
-        "owner_name": "Maya Lin",
-        "owner_email": "maya.lin@example.edu",
-        "sms_enabled": true,
-        "thresholds": [
-          50.0,
-          80.0,
-          100.0
-        ]
-      }
-    }
-  ],
-  "recommendation_statuses": {
-    "21756571abd0b914": {
-      "recommendation_id": "21756571abd0b914",
-      "status": "ACKNOWLEDGED",
-      "updated_by": "finops-admin",
-      "updated_at": "2026-12-12T06:13:31.487857+00:00",
-      "note": ""
-    }
-  }
+  "history": []
 }
