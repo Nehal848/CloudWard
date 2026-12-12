@@ -1,1 +1,1 @@
-"""Pure domain logic for BurnWatch (no file I/O or network access)."""
+"""Pure domain logic for CloudWard (no file I/O or network access)."""

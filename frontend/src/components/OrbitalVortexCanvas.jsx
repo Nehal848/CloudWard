@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * Reusable 2D Canvas deep dark blue orbital wave & 2,000 comet-tail particle vortex.
+ * Reusable 2D Canvas deep dark blue orbital wave, 2,000 comet-tail particle vortex,
+ * and interactive cursor-hover cloud mist trail.
  * Pauses automatically when scrolled off-screen (via IntersectionObserver) or unmounted.
  */
 export default function OrbitalVortexCanvas({ pulseCount = 0 }) {
@@ -23,6 +24,7 @@ export default function OrbitalVortexCanvas({ pulseCount = 0 }) {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const RING_COUNT = 44;
     const PARTICLE_COUNT = 2000;
+    const MAX_CLOUDS = 48;
     const PALETTE = ['#051336', '#0A1E4D', '#0E2A6B', '#163C96', '#1D4ED8'];
 
     let width = 0;
@@ -31,9 +33,15 @@ export default function OrbitalVortexCanvas({ pulseCount = 0 }) {
     let mouseY = 0;
     let targetMouseX = 0;
     let targetMouseY = 0;
+    let cursorX = -999;
+    let cursorY = -999;
+    let cursorActive = false;
+    let lastCloudSpawn = 0;
     let t = 0;
     let rafId = null;
     let isVisible = true;
+
+    const clouds = [];
 
     const particles = Array.from({ length: PARTICLE_COUNT }, (_, i) => {
       const rNorm = 0.08 + Math.pow(Math.random(), 0.78) * 0.92;
@@ -61,11 +69,64 @@ export default function OrbitalVortexCanvas({ pulseCount = 0 }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
+    function spawnCloudPuff(x, y) {
+      if (prefersReducedMotion) return;
+      const lobeCount = 3;
+      for (let k = 0; k < lobeCount; k += 1) {
+        if (clouds.length >= MAX_CLOUDS) clouds.shift();
+        clouds.push({
+          x: x + (Math.random() - 0.5) * 44,
+          y: y + (Math.random() - 0.5) * 26,
+          vx: (Math.random() - 0.5) * 0.55,
+          vy: -0.22 - Math.random() * 0.35,
+          r: 26 + Math.random() * 38,
+          grow: 0.35 + Math.random() * 0.35,
+          life: 1.0,
+          decay: 0.011 + Math.random() * 0.008,
+          tint: k % 2 === 0 ? '255, 255, 255' : '219, 234, 254',
+        });
+      }
+    }
+
     function computeWave(theta, rNorm, time, waveStrength) {
       const h1 = Math.sin(theta * 5 - time * 1.15 + rNorm * 9.0) * 14.0;
       const h2 = Math.cos(theta * 3 + time * 0.75 - rNorm * 6.0) * 8.0;
       const h3 = Math.sin(theta * 8 - time * 1.6 + rNorm * 12.0) * 4.5;
       return (h1 + h2 + h3) * waveStrength * rNorm;
+    }
+
+    function drawCloudHoverEffect() {
+      if (cursorActive) {
+        const aura = ctx.createRadialGradient(cursorX, cursorY, 4, cursorX, cursorY, 130);
+        aura.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
+        aura.addColorStop(0.45, 'rgba(219, 234, 254, 0.38)');
+        aura.addColorStop(0.8, 'rgba(147, 197, 253, 0.14)');
+        aura.addColorStop(1, 'rgba(244, 248, 253, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(cursorX, cursorY, 130, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = clouds.length - 1; i >= 0; i -= 1) {
+        const c = clouds[i];
+        c.x += c.vx;
+        c.y += c.vy;
+        c.r += c.grow;
+        c.life -= c.decay;
+        if (c.life <= 0) {
+          clouds.splice(i, 1);
+          continue;
+        }
+        const grad = ctx.createRadialGradient(c.x, c.y, c.r * 0.12, c.x, c.y, c.r);
+        grad.addColorStop(0, `rgba(${c.tint}, ${(0.48 * c.life).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(219, 234, 254, ${(0.24 * c.life).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(244, 248, 253, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, c.r * 1.25, c.r * 0.78, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     function drawFrame() {
@@ -149,6 +210,8 @@ export default function OrbitalVortexCanvas({ pulseCount = 0 }) {
       }
       ctx.globalAlpha = 1;
 
+      drawCloudHoverEffect();
+
       ctx.save();
       ctx.globalCompositeOperation = 'destination-out';
       const maskGrad = ctx.createLinearGradient(0, height * 0.72, 0, height);
@@ -174,6 +237,25 @@ export default function OrbitalVortexCanvas({ pulseCount = 0 }) {
     function onMouseMove(e) {
       targetMouseX = (e.clientX / (window.innerWidth || 1) - 0.5) * 24;
       targetMouseY = (e.clientY / (window.innerHeight || 1) - 0.5) * 14;
+
+      const rect = canvas.getBoundingClientRect();
+      if (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      ) {
+        cursorX = e.clientX - rect.left;
+        cursorY = e.clientY - rect.top;
+        cursorActive = true;
+        const now = performance.now();
+        if (now - lastCloudSpawn > 42) {
+          lastCloudSpawn = now;
+          spawnCloudPuff(cursorX, cursorY);
+        }
+      } else {
+        cursorActive = false;
+      }
     }
 
     const observer = new IntersectionObserver(

@@ -11,7 +11,7 @@ from burnwatch.config import get_project_root
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="burnwatch", description="BurnWatch CLI")
+    parser = argparse.ArgumentParser(prog="burnwatch", description="CloudWard CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     check_p = sub.add_parser("check", help="Run daily cost check")
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         write_static_dashboard(root)
         srv = create_server(host=args.host, port=args.port, base_dir=root)
-        print(f"BurnWatch server listening on http://{args.host}:{args.port}")
+        print(f"CloudWard server listening on http://{args.host}:{args.port}")
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

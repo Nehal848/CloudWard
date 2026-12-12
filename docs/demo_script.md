@@ -1,4 +1,4 @@
-# BurnWatch 5-Step Demo Script
+# CloudWard 5-Step Demo Script
 
 Run the entire demo in one command:
 

@@ -1,4 +1,4 @@
-"""Integration tests for the BurnWatch pipeline, lifecycle, and edge cases."""
+"""Integration tests for the CloudWard pipeline, lifecycle, and edge cases."""
 
 from __future__ import annotations
 

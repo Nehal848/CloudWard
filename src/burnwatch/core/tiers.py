@@ -1,4 +1,4 @@
-"""Tier classification and severity ordering for BurnWatch."""
+"""Tier classification and severity ordering for CloudWard."""
 
 from __future__ import annotations
 

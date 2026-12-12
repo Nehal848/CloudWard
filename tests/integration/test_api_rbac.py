@@ -204,7 +204,7 @@ def test_sam_template_production_hardening() -> None:
     resources = tpl["Resources"]
 
     # KMS key with rotation and service principals (CloudWatch Logs, SNS, SQS, Scheduler, Data Exports, DynamoDB)
-    kms = resources["BurnWatchKmsKey"]["Properties"]
+    kms = resources["CloudWardKmsKey"]["Properties"]
     assert kms["EnableKeyRotation"] is True
     kms_sids = {s["Sid"]: s for s in kms["KeyPolicy"]["Statement"]}
     assert "AllowCloudWatchLogs" in kms_sids

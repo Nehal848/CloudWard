@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -15,6 +16,41 @@ from burnwatch.app.handlers import _apply_live_rec_statuses, check_handler, conf
 from burnwatch.config import API_TOKENS, get_project_root
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+DIST_DIR = get_project_root() / "frontend" / "dist"
+
+_EXPLICIT_MIME_TYPES: dict[str, str] = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".eot": "application/vnd.ms-fontobject",
+    ".map": "application/json; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def _guess_content_type(file_path: Path) -> str:
+    """Return a deterministic HTTP Content-Type for static dashboard assets."""
+    ext = file_path.suffix.lower()
+    if ext in _EXPLICIT_MIME_TYPES:
+        return _EXPLICIT_MIME_TYPES[ext]
+    guessed, _ = mimetypes.guess_type(str(file_path))
+    if guessed:
+        if guessed.startswith("text/") or guessed in ("application/javascript", "application/json"):
+            return f"{guessed}; charset=utf-8"
+        return guessed
+    return "application/octet-stream"
 
 
 def write_static_dashboard(base_dir: Path) -> Path:
@@ -34,7 +70,7 @@ def write_static_dashboard(base_dir: Path) -> Path:
 def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
     """Create a request handler class bound to `base_dir`."""
 
-    class BurnWatchHandler(BaseHTTPRequestHandler):
+    class CloudWardHandler(BaseHTTPRequestHandler):
         def _send_json(self, status: int, payload: Any) -> None:
             body = json.dumps(payload, indent=2).encode("utf-8")
             self.send_response(status)
@@ -43,13 +79,15 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def _send_text(self, status: int, content_type: str, text: str) -> None:
-            body = text.encode("utf-8")
+        def _send_bytes(self, status: int, content_type: str, body: bytes) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _send_text(self, status: int, content_type: str, text: str) -> None:
+            self._send_bytes(status, content_type, text.encode("utf-8"))
 
         def _authenticate(self, require_write: bool = False) -> dict[str, str] | None:
             auth = self.headers.get("Authorization", "")
@@ -68,18 +106,49 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
-            if path == "/":
-                self._send_text(200, "text/html; charset=utf-8", (WEB_DIR / "index.html").read_text(encoding="utf-8"))
-                return
-            if path == "/styles.css":
-                self._send_text(200, "text/css; charset=utf-8", (WEB_DIR / "styles.css").read_text(encoding="utf-8"))
-                return
-            if path == "/app.js":
-                self._send_text(200, "application/javascript; charset=utf-8", (WEB_DIR / "app.js").read_text(encoding="utf-8"))
-                return
             if path == "/api/health":
                 self._send_json(200, {"status": "ok"})
                 return
+
+            if not path.startswith("/api/"):
+                if path in ("/legacy", "/legacy/"):
+                    self._send_text(200, "text/html; charset=utf-8", (WEB_DIR / "index.html").read_text(encoding="utf-8"))
+                    return
+
+                dist_index = DIST_DIR / "index.html"
+                if dist_index.is_file():
+                    if path not in ("/", "/index.html"):
+                        rel = path.lstrip("/")
+                        dist_root = DIST_DIR.resolve()
+                        asset_path = (dist_root / rel).resolve()
+                        if dist_root in asset_path.parents and asset_path.is_file():
+                            self._send_bytes(200, _guess_content_type(asset_path), asset_path.read_bytes())
+                            return
+                        # Keep legacy vanilla assets reachable while migrating
+                        if path == "/styles.css":
+                            self._send_text(200, "text/css; charset=utf-8", (WEB_DIR / "styles.css").read_text(encoding="utf-8"))
+                            return
+                        if path == "/app.js":
+                            self._send_text(200, "application/javascript; charset=utf-8", (WEB_DIR / "app.js").read_text(encoding="utf-8"))
+                            return
+                        if path.startswith("/assets/") or PurePosixPath(path).suffix != "":
+                            self._send_json(404, {"error": "Not found"})
+                            return
+                    self._send_bytes(200, "text/html; charset=utf-8", dist_index.read_bytes())
+                    return
+
+                if path == "/":
+                    self._send_text(200, "text/html; charset=utf-8", (WEB_DIR / "index.html").read_text(encoding="utf-8"))
+                    return
+                if path == "/styles.css":
+                    self._send_text(200, "text/css; charset=utf-8", (WEB_DIR / "styles.css").read_text(encoding="utf-8"))
+                    return
+                if path == "/app.js":
+                    self._send_text(200, "application/javascript; charset=utf-8", (WEB_DIR / "app.js").read_text(encoding="utf-8"))
+                    return
+                self._send_json(404, {"error": "Not found"})
+                return
+
             if not self._authenticate(require_write=False):
                 return
 
@@ -187,7 +256,7 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
 
-    return BurnWatchHandler
+    return CloudWardHandler
 
 
 def create_server(
@@ -195,6 +264,6 @@ def create_server(
     port: int = 8080,
     base_dir: Path | None = None,
 ) -> ThreadingHTTPServer:
-    """Instantiate a ThreadingHTTPServer for BurnWatch."""
+    """Instantiate a ThreadingHTTPServer for CloudWard."""
     root = Path(base_dir) if base_dir is not None else get_project_root()
     return ThreadingHTTPServer((host, port), make_handler(root))

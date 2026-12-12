@@ -1,39 +1,132 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getAlerts, getAnomalies, getProjects, getRecommendations } from '../api/client';
 import OrbitalVortexCanvas from '../components/OrbitalVortexCanvas';
+import { ApiErrorBanner } from '../components/StatusFeedback';
+import { useAuth } from '../context/AuthContext';
+import { cardMotionProps } from '../utils/cardMotion';
+import { formatCurrency, formatPct, tierBadgeClass } from '../utils/formatters';
 
 const PROBLEM_DATA = {
   day18: {
-    note: 'Day 18: lab_ml escalated to CRIT on $687 forecast. One alert sent to Priya Nair.',
+    note: 'Sample Day 18 scenario: lab-ml escalated to CRIT (forecast) on $687 projection. One alert sent to Maya Lin.',
     rows: [
-      { name: 'lab_ml', owner: 'priya.nair@lab.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT · Alert sent', badgeClass: 'bg-critBg border-critBorder text-critText', barColor: '#991B1B' },
-      { name: 'robotics_club', owner: 'arjun.mehta@lab.edu', spend: '$268 / $400', pct: 0.67, badge: 'WATCH', badgeClass: 'bg-warnBg border-warnBorder text-warnText', barColor: '#B45309' },
-      { name: 'nlp_team', owner: 'sara.lin@lab.edu', spend: '$194 / $600', pct: 0.323, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
-      { name: 'unassigned', owner: 'finops@lab.edu', spend: '$86', pct: 0.18, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
+      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$412 / $500', pct: 0.824, badge: 'CRIT (forecast) · Alert sent', badgeClass: 'bg-critBg border-critBorder text-critText', barColor: '#991B1B' },
+      { name: 'research-hpc', owner: 'priya.nair@example.edu', spend: '$560 / $1000', pct: 0.56, badge: 'WATCH', badgeClass: 'bg-warnBg border-warnBorder text-warnText', barColor: '#B45309' },
+      { name: 'club-web', owner: 'devon.patel@example.edu', spend: '$68 / $200', pct: 0.34, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
+      { name: 'unassigned', owner: 'finops@example.edu', spend: '$48', pct: 0.14, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
     ],
   },
   day19: {
-    note: 'Day 19: lab_ml fingerprint unchanged (CRIT | EC2). DynamoDB conditional write suppressed repeat email.',
+    note: 'Sample Day 19 scenario: lab-ml remains at FORECAST_CRIT. State store suppressed repeat email while updating cost driver summaries.',
     rows: [
-      { name: 'lab_ml', owner: 'priya.nair@lab.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0B2259' },
-      { name: 'robotics_club', owner: 'arjun.mehta@lab.edu', spend: '$279 / $400', pct: 0.697, badge: 'WATCH · Deduplicated', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#B45309' },
-      { name: 'nlp_team', owner: 'sara.lin@lab.edu', spend: '$206 / $600', pct: 0.343, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
-      { name: 'unassigned', owner: 'finops@lab.edu', spend: '$91', pct: 0.19, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
+      { name: 'lab-ml', owner: 'maya.lin@example.edu', spend: '$435 / $500', pct: 0.87, badge: 'CRIT (forecast) · Deduplicated', badgeClass: 'bg-inset border-lineStrong text-navyMid', barColor: '#0B2259' },
+      { name: 'research-hpc', owner: 'priya.nair@example.edu', spend: '$592 / $1000', pct: 0.592, badge: 'WATCH · Deduplicated', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#B45309' },
+      { name: 'club-web', owner: 'devon.patel@example.edu', spend: '$72 / $200', pct: 0.36, badge: 'OK', badgeClass: 'bg-inset border-line text-navyMid', barColor: '#1D4ED8' },
+      { name: 'unassigned', owner: 'finops@example.edu', spend: '$51', pct: 0.15, badge: 'FinOps review', badgeClass: 'bg-inset border-line text-inkSecondary', barColor: '#5B708E' },
     ],
   },
 };
 
 const TAGLINE_WORDS =
-  'One shared AWS bill hides every runaway cluster. Cost Watch names the project, ranks the driver, and alerts the owner once.'.split(' ');
+  'One shared AWS bill hides every runaway cluster. CloudWard names the project, ranks the driver, and alerts the owner once.'.split(' ');
+
+const HOW_IT_WORKS_BAND = [
+  {
+    step: '01',
+    title: 'Daily Parquet Billing Query',
+    tag: 'S3 CUR + Athena',
+    desc: 'Reads daily Cost and Usage Report Parquet files and groups spend by user:Project and AWS service, isolating untagged resources into unassigned.',
+  },
+  {
+    step: '02',
+    title: 'Forecast & Tier Escalation',
+    tag: '50% · 80% · 100%',
+    desc: 'Maps utilization to WATCH, WARN, and CRIT, then extrapolates month end run rate and escalates early whenever forecast hits 100% or more.',
+  },
+  {
+    step: '03',
+    title: 'Severity-Gated SHA 256 Lifecycle',
+    tag: 'DynamoDB + SES/SNS',
+    desc: 'Separates breach identity from notification severity (DETECTED -> PENDING -> SENT) so cost-driver changes update summaries without alert spam.',
+  },
+];
 
 export default function OverviewPage() {
+  const { auth } = useAuth();
   const [pulseCount, setPulseCount] = useState(0);
   const [probMode, setProbMode] = useState('day18');
   const [activeWords, setActiveWords] = useState(TAGLINE_WORDS.length);
-  const [email, setEmail] = useState('');
-  const [projects, setProjects] = useState('');
-  const [feedback, setFeedback] = useState({ text: '', isError: false });
   const taglineRef = useRef(null);
+
+  const [liveSummary, setLiveSummary] = useState(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState(null);
+  const summarySeqRef = useRef(0);
+
+  const loadLiveSummary = useCallback(async (signal) => {
+    if (!auth.signedIn || !auth.token) {
+      setLiveSummary(null);
+      setLiveError(null);
+      return;
+    }
+    const seq = ++summarySeqRef.current;
+    setLiveLoading(true);
+    const [projRes, alertRes, anomRes, recRes] = await Promise.allSettled([
+      getProjects(auth.token, { signal }),
+      getAlerts(auth.token, { signal }),
+      getAnomalies(auth.token, { signal }),
+      getRecommendations(auth.token, { signal }),
+    ]);
+    if (seq !== summarySeqRef.current || signal?.aborted) return;
+
+    const projOk = projRes.status === 'fulfilled' ? projRes.value : null;
+    const alertOk = alertRes.status === 'fulfilled' ? alertRes.value : null;
+    const anomOk = anomRes.status === 'fulfilled' ? anomRes.value : null;
+    const recOk = recRes.status === 'fulfilled' ? recRes.value : null;
+
+    const firstFailed = [projRes, alertRes, anomRes, recRes].find(
+      (r) => r.status === 'rejected' && !r.reason?.isAborted
+    );
+    if (firstFailed) {
+      const err = firstFailed.reason;
+      setLiveError({ status: err?.status || 0, code: err?.code || 'API_ERROR', message: err?.message });
+    } else {
+      setLiveError(null);
+    }
+
+    if (projOk || alertOk || anomOk || recOk) {
+      const openRecs = recOk
+        ? (recOk.recommendations || []).filter((r) => r.status === 'OPEN').length
+        : null;
+      const breaching = projOk
+        ? (projOk.projects || []).filter(
+            (p) => p.effective_tier === 'CRIT' || p.effective_tier === 'FORECAST_CRIT' || p.effective_tier === 'WARN'
+          ).length
+        : null;
+      setLiveSummary({
+        asOf: projOk?.as_of || '',
+        period: projOk?.billing_period || '',
+        projectCount: projOk ? (projOk.projects || []).length : null,
+        breachingCount: breaching,
+        totalSpend: projOk ? (projOk.allocation?.total_spend ?? null) : null,
+        tagCoveragePct: projOk ? (projOk.allocation?.tag_coverage_pct ?? null) : null,
+        freshnessStatus: projOk ? (projOk.freshness?.status || 'UNKNOWN') : null,
+        alertsCount: alertOk ? (alertOk.alerts || []).length : null,
+        anomaliesCount: anomOk ? (anomOk.current?.anomalies || []).length : null,
+        openRecsCount: openRecs,
+      });
+    } else {
+      setLiveSummary(null);
+    }
+    setLiveLoading(false);
+  }, [auth.signedIn, auth.token]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadLiveSummary(controller.signal);
+    return () => controller.abort();
+  }, [loadLiveSummary]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -86,22 +179,6 @@ export default function OverviewPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  function handleChecklistSubmit(e) {
-    e.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setFeedback({ text: 'Enter a valid work email address to continue.', isError: true });
-      return;
-    }
-    if (!projects) {
-      setFeedback({ text: 'Select your approximate AWS project count.', isError: true });
-      return;
-    }
-    setFeedback({ text: `Deployment checklist sent to ${trimmed}.`, isError: false });
-    setEmail('');
-    setProjects('');
-  }
-
   const prob = PROBLEM_DATA[probMode];
 
   return (
@@ -111,38 +188,100 @@ export default function OverviewPage() {
         <OrbitalVortexCanvas pulseCount={pulseCount} />
 
         <div className="relative z-10 max-w-6xl mx-auto">
-          <div className="max-w-[680px] mx-auto text-center flex flex-col items-center gap-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-card/90 backdrop-blur-sm border border-line caption-3 text-navyMid">
-              <span className="w-2 h-2 rounded-full bg-cobalt" />
-              <span>Cloud Resource Cost Watch</span>
-            </div>
-
-            <h1 className="heading-1 hero-heading-gradient">
+          <div className="max-w-6xl mx-auto text-center flex flex-col items-center gap-6">
+            <h1 className="hero-display-navy">
               Daily AWS spend clarity
               <br />
               without month end surprises
             </h1>
 
             <p className="body-3 text-inkSecondary max-w-[680px] bg-ground/80 backdrop-blur-sm rounded-xl px-4 py-2">
-              Shared cloud accounts get one bill, and nobody sees which project is overspending until the month ends. Cost Watch checks spend per project every day, forecasts month end totals, and sends the owner one clear alert naming the exact cost driver.
+              Shared cloud accounts get one bill, and nobody sees which project is overspending until the month ends. CloudWard checks spend per project every day, forecasts month end totals, and sends the owner one clear alert naming the exact cost driver.
             </p>
 
-            <div className="flex flex-col items-center gap-3 pt-2">
-              <Link to="/simulator" className="inline-flex items-center gap-2 btn-primary button-md">
-                <span>Open live simulator</span>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link to={auth.signedIn ? '/admin' : '/login'} className="inline-flex items-center gap-2 btn-primary button-md">
+                <span>{auth.signedIn ? 'Open Budget Console' : 'Sign in to explore'}</span>
                 <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" strokeWidth="20" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <line x1="40" y1="128" x2="216" y2="128" />
                   <polyline points="144 56 216 128 144 200" />
                 </svg>
               </Link>
-              <p className="caption-2 text-inkMuted bg-ground/80 backdrop-blur-sm px-3 py-1 rounded-lg">
+              {auth.signedIn && (
+                <>
+                  <Link to="/finops" className="btn-secondary button-md">
+                    FinOps Insights
+                  </Link>
+                  <Link to="/simulator" className="btn-secondary button-md">
+                    Offline Simulator
+                  </Link>
+                </>
+              )}
+              <p className="w-full caption-2 text-inkMuted bg-ground/80 backdrop-blur-sm px-3 py-1 rounded-lg">
                 Built for shared AWS accounts · About $1 to $3 per month for 50 projects
               </p>
             </div>
           </div>
 
-          {/* Floating White lab_ml Live Alert Preview Card */}
-          <div className="mt-12 max-w-4xl mx-auto bg-card/95 backdrop-blur-md border border-line rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+          {auth.signedIn && (
+            <section className="mt-10 max-w-5xl mx-auto space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="title-2 text-inkPrimary">Live workspace pulse</h2>
+                <button
+                  type="button"
+                  onClick={() => loadLiveSummary()}
+                  disabled={liveLoading}
+                  className="btn-secondary button-xsm"
+                >
+                  {liveLoading ? 'Refreshing...' : 'Refresh pulse'}
+                </button>
+              </div>
+              <ApiErrorBanner error={liveError} onRetry={() => loadLiveSummary()} />
+              {liveLoading && !liveSummary ? (
+                <div className="bg-card/95 border border-line rounded-2xl p-6 caption-2 font-mono text-inkMuted">
+                  Loading live project, alert, FinOps, and intelligence summary...
+                </div>
+              ) : liveSummary ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+                  <Link to="/admin" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Monitored Spend ({liveSummary.period || 'N/A'})</div>
+                    <div className="heading-4 text-navyDeep">{formatCurrency(liveSummary.totalSpend)}</div>
+                    <div className="caption-5 text-inkSecondary">
+                      {liveSummary.projectCount ?? 'N/A'} projects · {liveSummary.breachingCount ?? 'N/A'} breaching &rarr;
+                    </div>
+                  </Link>
+                  <Link to="/alerts" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Recorded Alerts</div>
+                    <div className="heading-4 text-critText">{liveSummary.alertsCount ?? 'N/A'}</div>
+                    <div className="caption-5 text-inkSecondary">Inspect alert outbox &amp; summaries &rarr;</div>
+                  </Link>
+                  <Link to="/finops" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Tag Coverage &amp; Freshness</div>
+                    <div className="heading-4 text-navyBright">{formatPct(liveSummary.tagCoveragePct)}</div>
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(liveSummary.freshnessStatus)}`}>
+                        {liveSummary.freshnessStatus || 'UNKNOWN'}
+                      </span>
+                      <span className="caption-5 text-inkSecondary">FinOps &rarr;</span>
+                    </div>
+                  </Link>
+                  <Link to="/intelligence" {...cardMotionProps} className="cloud-hover-card bg-card/95 border border-line rounded-2xl p-5 space-y-1">
+                    <div className="caption-5 text-inkMuted">Cost Intelligence</div>
+                    <div className="heading-4 text-navyDeep">
+                      {liveSummary.anomaliesCount ?? 'N/A'} anom · {liveSummary.openRecsCount ?? 'N/A'} open
+                    </div>
+                    <div className="caption-5 text-inkSecondary">Anomalies &amp; recommendations &rarr;</div>
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+          )}
+
+          {/* Sample Illustrative lab-ml Alert Preview Card */}
+          <div
+            {...cardMotionProps}
+            className="cloud-hover-card mt-12 max-w-4xl mx-auto bg-card/95 backdrop-blur-md border border-line rounded-3xl p-4 sm:p-6 shadow-sm space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-navyDeep">
@@ -150,7 +289,7 @@ export default function OverviewPage() {
                     <path d="M42.34 138.34A8 8 0 0 1 40 132.69V40h92.69a8 8 0 0 1 5.65 2.34l99.32 99.32a8 8 0 0 1 0 11.31L153 237.66a8 8 0 0 1-11.31 0Z" />
                     <circle cx="84" cy="84" r="12" fill="#1D4ED8" stroke="none" />
                   </svg>
-                  <span>user:Project = lab_ml</span>
+                  <span>Sample illustration · user:Project = lab-ml</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-critBg border border-critBorder caption-3 font-mono text-critText">
                   <span className="w-2 h-2 rounded-full bg-critText" />
@@ -171,7 +310,7 @@ export default function OverviewPage() {
               <div className="rounded-lg bg-inset border border-line p-3 space-y-1">
                 <div className="caption-5 text-inkMuted">Monthly budget</div>
                 <div className="heading-5 text-navyDeep">$500</div>
-                <div className="caption-5 text-inkSecondary">Rule in DynamoDB</div>
+                <div className="caption-5 text-inkSecondary">Sample budget rule</div>
               </div>
               <div className="rounded-lg bg-inset border border-line p-3 space-y-1">
                 <div className="caption-5 text-inkMuted">Day 18 spend</div>
@@ -196,7 +335,7 @@ export default function OverviewPage() {
                   <rect x="32" y="56" width="192" height="144" rx="8" />
                   <polyline points="224 56 128 144 32 56" />
                 </svg>
-                <span>Alert routed once to <span className="font-mono text-navyDeep">priya.nair@lab.edu</span></span>
+                <span>Alert routed once to <span className="font-mono text-navyDeep">maya.lin@example.edu</span></span>
               </div>
 
               <button
@@ -217,7 +356,7 @@ export default function OverviewPage() {
       </section>
 
       {/* PROBLEM VS SOLUTION SECTION */}
-      <section className="py-20 px-4 sm:px-6 reveal-section">
+      <section id="problem" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-12">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">The problem</div>
@@ -228,11 +367,14 @@ export default function OverviewPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-            <article className="bg-card border border-line rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6">
+            <article
+              {...cardMotionProps}
+              className="cloud-hover-card bg-card border border-line rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6"
+            >
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 title-3 text-inkPrimary">
-                    <span>Without Cost Watch: one opaque invoice</span>
+                    <span>Without CloudWard: one opaque invoice</span>
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-critBg border border-critBorder caption-4 font-mono text-critText">
                     Month end surprise
@@ -267,11 +409,14 @@ export default function OverviewPage() {
               </ul>
             </article>
 
-            <article className="bg-card border border-lineStrong rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6">
+            <article
+              {...cardMotionProps}
+              className="cloud-hover-card bg-card border border-lineStrong rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-6"
+            >
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 title-3 text-inkPrimary">
-                    <span>With Cost Watch: daily per project attribution</span>
+                    <span>With CloudWard: daily per project attribution</span>
                   </span>
 
                   <div role="tablist" aria-label="Daily attribution check mode" className="inline-flex items-center gap-1 bg-inset border border-line rounded-lg p-1">
@@ -351,31 +496,68 @@ export default function OverviewPage() {
         </div>
       </section>
 
+      {/* HOW IT WORKS OVERVIEW BAND */}
+      <section id="how-it-works" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+        <div className="max-w-6xl mx-auto space-y-10">
+          <div className="max-w-[680px] space-y-3">
+            <div className="caption-3 text-cobalt uppercase tracking-wider">How CloudWard works</div>
+            <h2 className="heading-3 text-inkPrimary">Three automated stages from billing export to owner alert</h2>
+            <p className="body-3 text-inkSecondary">
+              Built as a lightweight serverless pipeline that runs every morning across your shared AWS account without idle servers or noisy repeat emails.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {HOW_IT_WORKS_BAND.map((item) => (
+              <article
+                key={item.step}
+                {...cardMotionProps}
+                className="cloud-hover-card bg-card border border-line rounded-2xl p-6 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="px-2.5 py-1 rounded-lg bg-inset border border-line caption-3 font-mono text-navyMid">
+                    Stage {item.step}
+                  </span>
+                  <span className="caption-5 font-mono text-cobalt">{item.tag}</span>
+                </div>
+                <h3 className="title-2 text-inkPrimary">{item.title}</h3>
+                <p className="body-6 text-inkSecondary">{item.desc}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* EXPLORE PLATFORM DIRECTORY */}
-      <section className="py-20 px-4 sm:px-6 reveal-section">
+      <section id="explore" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-8">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">Explore the platform</div>
-            <h2 className="heading-3 text-inkPrimary">Inspect every layer of Cloud Resource Cost Watch</h2>
+            <h2 className="heading-3 text-inkPrimary">Inspect every layer of CloudWard</h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[
+              { to: '/admin', title: 'Budget management', desc: 'Configure project budgets, thresholds, and run live spend evaluations.', cta: 'Open Budgets' },
+              { to: '/alerts', title: 'Alerts & summaries', desc: 'Inspect deduplicated outbox alerts, triggers, and breach summary snapshots.', cta: 'Open Alerts' },
+              { to: '/finops', title: 'FinOps insights', desc: 'Review tag coverage, data freshness, MTD trends, forecast maturity, and accounts.', cta: 'Open FinOps' },
+              { to: '/intelligence', title: 'Cost intelligence', desc: 'Explore statistical cost anomalies, forecast backtests, and FinOps recommendations.', cta: 'Open Intelligence' },
               { to: '/architecture', title: 'Architecture', desc: 'Explore all 9 serverless AWS steps, engineering pillars, and monthly cost breakdown.', cta: 'View pipeline' },
-              { to: '/simulator', title: 'Live simulator', desc: 'Replay the lab_ml breach story, compute real SHA 256 fingerprints, and test deduplication.', cta: 'Launch workbench' },
-              { to: '/admin', title: 'Admin console', desc: 'Manage DynamoDB project budgets, thresholds, and triage untagged AWS spend.', cta: 'Open console' },
-              { to: '/docs', title: 'Docs and FAQ', desc: 'Track the interactive deployment checklist and read answers to 8 common questions.', cta: 'Read docs' },
+              { to: '/simulator', title: 'Offline simulator', desc: 'Replay lab-ml breach scenarios locally and verify MIN_FORECAST_DAYS = 7 and breach identity rules.', cta: 'Launch simulator' },
+              { to: '/docs', title: 'Docs and FAQ', desc: 'Track the deployment checklist and review Phase 1–4 architecture answers.', cta: 'Read docs' },
             ].map((card) => (
               <Link
                 key={card.to}
-                to={card.to}
-                className="group bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4 hover:-translate-y-1 hover:border-lineStrong transition-transform duration-500 ease-weighted"
+                to={auth.signedIn ? card.to : '/login'}
+                state={auth.signedIn ? undefined : { from: card.to }}
+                {...cardMotionProps}
+                className="cloud-hover-card group bg-card border border-line rounded-2xl p-6 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3">
                   <h3 className="title-2 text-inkPrimary">{card.title}</h3>
                   <p className="body-6 text-inkSecondary">{card.desc}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 caption-3 text-cobalt">{card.cta} →</span>
+                <span className="inline-flex items-center gap-1 caption-3 text-cobalt">{auth.signedIn ? card.cta : 'Sign in to open'} →</span>
               </Link>
             ))}
           </div>
@@ -383,8 +565,11 @@ export default function OverviewPage() {
       </section>
 
       {/* MONTHLY COST & DEPLOYMENT CHECKLIST */}
-      <section className="py-20 px-4 sm:px-6 reveal-section">
-        <div className="max-w-5xl mx-auto bg-card border border-lineStrong rounded-3xl p-4 sm:p-6">
+      <section id="cost-estimate" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+        <div
+          {...cardMotionProps}
+          className="cloud-hover-card max-w-5xl mx-auto bg-card border border-lineStrong rounded-3xl p-4 sm:p-6"
+        >
           <div className="rounded-2xl bg-inset border border-line p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3">
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-card border border-line caption-3 font-mono text-navyMid">
@@ -397,43 +582,22 @@ export default function OverviewPage() {
             </div>
 
             <div className="lg:col-span-7 bg-card border border-line rounded-2xl p-6 space-y-4">
-              <h3 className="title-2 text-inkPrimary">Get the deployment checklist</h3>
-              <form onSubmit={handleChecklistSubmit} noValidate className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="ov-email" className="block caption-3 text-inkPrimary mb-1">Work email</label>
-                    <input
-                      id="ov-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="priya.nair@lab.edu"
-                      className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 text-inkPrimary placeholder:text-inkMuted focus-visible:outline-2 focus-visible:outline-cobalt"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="ov-projects" className="block caption-3 text-inkPrimary mb-1">Shared AWS projects</label>
-                    <select
-                      id="ov-projects"
-                      value={projects}
-                      onChange={(e) => setProjects(e.target.value)}
-                      className="w-full rounded-lg bg-subtle border border-lineStrong px-3 py-2 body-6 text-inkPrimary focus-visible:outline-2 focus-visible:outline-cobalt"
-                    >
-                      <option value="">Select project count</option>
-                      <option value="1 to 15">1 to 15 projects</option>
-                      <option value="16 to 50">16 to 50 projects</option>
-                      <option value="51 to 150">51 to 150 projects</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button type="submit" className="btn-primary button-sm">Get the deployment checklist</button>
-                  <span className="caption-5 text-inkMuted">Self hosted in your AWS account</span>
-                </div>
-                <p role="status" aria-live="polite" className={`caption-2 min-h-[20px] ${feedback.isError ? 'text-critText' : 'text-calmText'}`}>
-                  {feedback.text}
-                </p>
-              </form>
+              <h3 className="title-2 text-inkPrimary">Deploy CloudWard locally or on AWS</h3>
+              <p className="body-6 text-inkSecondary">
+                Follow the 5-step AWS SAM setup guide and interactive checklist in Docs, or open the Admin console to inspect live budgets from your local server.
+              </p>
+              <div className="rounded-lg bg-inset border border-line p-3 font-mono caption-4 text-navyDeep space-y-1">
+                <div>Local: python scripts/serve.py --port 8080</div>
+                <div>AWS: sam build -t deploy/template.yaml &amp;&amp; sam deploy --guided</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link to={auth.signedIn ? '/docs' : '/login'} className="btn-primary button-sm">
+                  {auth.signedIn ? 'Open deployment docs' : 'Sign in to view docs'}
+                </Link>
+                <Link to={auth.signedIn ? '/admin' : '/login'} className="btn-secondary button-sm">
+                  {auth.signedIn ? 'Open Admin console' : 'Open console'}
+                </Link>
+              </div>
             </div>
           </div>
         </div>

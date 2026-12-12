@@ -1,4 +1,4 @@
-"""Data models for BurnWatch."""
+"""Data models for CloudWard."""
 
 from dataclasses import asdict, dataclass, field
 from datetime import date

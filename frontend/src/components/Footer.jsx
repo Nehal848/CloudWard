@@ -1,24 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const MODAL_CONTENT = {
   privacy: {
     title: 'Privacy policy',
     paragraphs: [
-      'Cloud Resource Cost Watch runs entirely inside your own AWS account. Cost and Usage Report Parquet files remain in your KMS encrypted S3 bucket and never leave your environment.',
-      'Email addresses entered in forms on this page are used solely to deliver the deployment checklist.',
+      'CloudWard runs entirely inside your own AWS account or local workspace. Cost and Usage Report Parquet files remain in your KMS encrypted S3 bucket and never leave your environment.',
+      'Local demo tokens remain scoped to your browser session and are separated from production Amazon Cognito authentication.',
     ],
   },
   terms: {
     title: 'Terms of use',
     paragraphs: [
-      'The Cloud Resource Cost Watch architecture and setup checklist are provided for self hosted deployment in your AWS account. You retain full ownership of IAM roles, KMS keys, and budget rules.',
+      'The CloudWard architecture and deployment templates are provided for self hosted execution in your AWS account. You retain full ownership of IAM roles, KMS keys, and budget rules.',
     ],
   },
 };
 
 export default function Footer() {
   const [modalKey, setModalKey] = useState(null);
+  const { auth } = useAuth();
 
   useEffect(() => {
     function onKeyDown(e) {
@@ -35,7 +37,7 @@ export default function Footer() {
       <footer className="py-12 px-4 sm:px-6 bg-card border-t border-line mt-auto">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-1">
-            <div className="title-4 text-inkPrimary">Cloud Resource Cost Watch</div>
+            <div className="title-4 text-inkPrimary">CloudWard</div>
             <p className="caption-2 text-inkMuted">
               Daily AWS spend clarity and SHA 256 deduplicated alerts for shared accounts.
             </p>
@@ -43,10 +45,19 @@ export default function Footer() {
 
           <div className="flex flex-wrap items-center gap-4 caption-1 text-inkSecondary">
             <Link to="/" className="hover:text-inkPrimary transition-colors duration-300">Overview</Link>
-            <Link to="/architecture" className="hover:text-inkPrimary transition-colors duration-300">Architecture</Link>
-            <Link to="/simulator" className="hover:text-inkPrimary transition-colors duration-300">Live simulator</Link>
-            <Link to="/admin" className="hover:text-inkPrimary transition-colors duration-300">Admin console</Link>
-            <Link to="/docs" className="hover:text-inkPrimary transition-colors duration-300">Docs and FAQ</Link>
+            {auth.signedIn ? (
+              <>
+                <Link to="/admin" className="hover:text-inkPrimary transition-colors duration-300">Budgets</Link>
+                <Link to="/alerts" className="hover:text-inkPrimary transition-colors duration-300">Alerts</Link>
+                <Link to="/finops" className="hover:text-inkPrimary transition-colors duration-300">FinOps</Link>
+                <Link to="/intelligence" className="hover:text-inkPrimary transition-colors duration-300">Intelligence</Link>
+                <Link to="/architecture" className="hover:text-inkPrimary transition-colors duration-300">Architecture</Link>
+                <Link to="/simulator" className="hover:text-inkPrimary transition-colors duration-300">Simulator</Link>
+                <Link to="/docs" className="hover:text-inkPrimary transition-colors duration-300">Docs</Link>
+              </>
+            ) : (
+              <Link to="/login" className="hover:text-inkPrimary transition-colors duration-300">Sign in</Link>
+            )}
             <button
               type="button"
               onClick={() => setModalKey('privacy')}

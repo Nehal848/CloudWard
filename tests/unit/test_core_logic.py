@@ -1,4 +1,4 @@
-"""Unit tests for BurnWatch core logic modules."""
+"""Unit tests for CloudWard core logic modules."""
 
 from __future__ import annotations
 

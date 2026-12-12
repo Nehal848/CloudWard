@@ -48,7 +48,7 @@ class SnsSesNotifier(Notifier):
         skip = set(skip_channels or ())
         delivered: set[str] = set()
         self.last_receipts = {}
-        subject = f"[BurnWatch] {alert.project_id} is {alert.display_tier} ({alert.billing_period})"
+        subject = f"[CloudWard] {alert.project_id} is {alert.display_tier} ({alert.billing_period})"
 
         if "email" not in skip:
             if not self.sender_email or not alert.owner_email:

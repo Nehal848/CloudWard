@@ -199,7 +199,7 @@ def compute_freshness(
         status = "CURRENT"
         note = (
             f"Latest usage date {latest_date.isoformat()} is within {current_max_lag_days}d of {as_of.isoformat()}; "
-            "provisional — recent CUR charges may still be finalizing."
+            "provisional - recent CUR charges may still be finalizing."
         )
 
     return {

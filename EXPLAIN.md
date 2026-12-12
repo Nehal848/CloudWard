@@ -1,4 +1,4 @@
-# BurnWatch Codebase & Jury Guide
+# CloudWard Codebase & Jury Guide
 
 ## File-by-File Explanation
 

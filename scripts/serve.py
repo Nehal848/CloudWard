@@ -1,4 +1,4 @@
-"""CLI entry point to start the local BurnWatch admin API and dashboard server."""
+"""CLI entry point to start the local CloudWard admin API and dashboard server."""
 
 from __future__ import annotations
 
@@ -15,19 +15,19 @@ from burnwatch.app.server import create_server, write_static_dashboard
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Start BurnWatch local admin server")
+    parser = argparse.ArgumentParser(description="Start CloudWard local admin server")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host")
     parser.add_argument("--port", type=int, default=8080, help="Bind port")
     args = parser.parse_args(argv)
 
     write_static_dashboard(ROOT)
     server = create_server(host=args.host, port=args.port, base_dir=ROOT)
-    print(f"BurnWatch server listening on http://{args.host}:{args.port}")
+    print(f"CloudWard server listening on http://{args.host}:{args.port}")
     print("Tokens: finops-token (FinOps read/write), viewer-token (Viewer read-only)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down BurnWatch server.")
+        print("\nShutting down CloudWard server.")
     finally:
         server.server_close()
     return 0

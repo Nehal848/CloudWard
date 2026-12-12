@@ -1,4 +1,4 @@
-"""End-to-end verification script covering Sections 3-6 of the BurnWatch QA audit."""
+"""End-to-end verification script covering Sections 3-6 of the CloudWard QA audit."""
 
 from __future__ import annotations
 

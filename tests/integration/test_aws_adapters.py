@@ -127,7 +127,7 @@ class _FakeSqs:
 
 
 def test_aws_adapters_with_mocks(sample_alert: Alert) -> None:
-    ddb = DynamoStateStore("BurnWatchState", client=_FakeDynamoClient())
+    ddb = DynamoStateStore("CloudWardState", client=_FakeDynamoClient())
     assert ddb.put_if_absent("fp-1", {"project_id": "lab-ml", "created_at": "2026-11-18"})
     assert not ddb.put_if_absent("fp-1", {"project_id": "lab-ml", "created_at": "2026-11-18"})
     assert ddb.exists("fp-1")
@@ -153,7 +153,7 @@ def test_aws_adapters_with_mocks(sample_alert: Alert) -> None:
 
 
 def test_dynamodb_lifecycle_and_sns_partial_retry(sample_alert: Alert) -> None:
-    ddb = DynamoStateStore("BurnWatchState", client=_FakeDynamoClient())
+    ddb = DynamoStateStore("CloudWardState", client=_FakeDynamoClient())
     ctx = {"spend": 412.0}
     claim = ddb.begin_notification(
         "breach-ml", "lab-ml", "2026-11", "FORECAST_CRIT", 3, "a-fc", "2026-11-18T10:00:00+00:00", ctx
@@ -299,7 +299,7 @@ def test_athena_and_dynamo_rules_adapters() -> None:
     assert sum(r.unblended_cost for r in parsed) == pytest.approx(75.0)
     assert len(src.warnings) == 3
 
-    rules = DynamoRuleStore("BurnWatchRules", resource=_FakeDynamoResource())
+    rules = DynamoRuleStore("CloudWardRules", resource=_FakeDynamoResource())
     assert len(rules.list_budgets()) == 1
     updated = rules.update_budget("lab-ml", {"monthly_budget": 750.0}, "finops@example.edu")
     assert updated.monthly_budget == 750.0
