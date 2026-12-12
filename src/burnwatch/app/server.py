@@ -131,12 +131,18 @@ def make_handler(base_dir: Path) -> type[BaseHTTPRequestHandler]:
                         if path == "/app.js":
                             self._send_text(200, "application/javascript; charset=utf-8", (WEB_DIR / "app.js").read_text(encoding="utf-8"))
                             return
+                        if path == "/config.json":
+                            self._send_json(200, {"mode": "local", "apiBaseUrl": ""})
+                            return
                         if path.startswith("/assets/") or PurePosixPath(path).suffix != "":
                             self._send_json(404, {"error": "Not found"})
                             return
                     self._send_bytes(200, "text/html; charset=utf-8", dist_index.read_bytes())
                     return
 
+                if path == "/config.json":
+                    self._send_json(200, {"mode": "local", "apiBaseUrl": ""})
+                    return
                 if path == "/":
                     self._send_text(200, "text/html; charset=utf-8", (WEB_DIR / "index.html").read_text(encoding="utf-8"))
                     return

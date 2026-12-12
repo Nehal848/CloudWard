@@ -24,13 +24,15 @@ export function mapAdminProjectRow(project, rule = {}) {
 
   return {
     tag: project.project_id,
-    owner: project.owner_email || rule.owner_email || '',
+    owner: rule.owner_email || project.owner_email || '',
     budget:
-      typeof project.monthly_budget === 'number'
-        ? project.monthly_budget
-        : typeof rule.monthly_budget === 'number'
+      typeof rule.monthly_budget === 'number'
         ? rule.monthly_budget
+        : typeof project.monthly_budget === 'number'
+        ? project.monthly_budget
         : null,
+    snapshotBudget:
+      typeof project.monthly_budget === 'number' ? project.monthly_budget : null,
     spend: typeof project.spend === 'number' ? project.spend : null,
     forecast: typeof project.forecast_spend === 'number' ? project.forecast_spend : null,
     actualTier: project.actual_tier || 'OK',

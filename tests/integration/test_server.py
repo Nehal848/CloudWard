@@ -189,8 +189,14 @@ def test_spa_routing_and_static_asset_serving(sample_workspace: Path, tmp_path: 
     assert status == 200
     assert ctype == "image/svg+xml"
 
-    # Missing asset / missing config.json / unknown API must return 404 JSON, never SPA HTML
-    for missing in ("/assets/does-not-exist.js", "/config.json"):
+    # Local server serves valid local runtime config when dist/config.json is absent
+    status, ctype, cfg_payload = _dispatch(handler_cls, "GET", "/config.json")
+    assert status == 200
+    assert "application/json" in ctype
+    assert cfg_payload == {"mode": "local", "apiBaseUrl": ""}
+
+    # Missing asset / missing non-config JSON / unknown API must return 404 JSON, never SPA HTML
+    for missing in ("/assets/does-not-exist.js", "/missing.json"):
         status, _, payload = _dispatch(handler_cls, "GET", missing)
         assert status == 404, missing
         assert payload["error"] == "Not found"

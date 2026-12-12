@@ -184,7 +184,7 @@ export default function OverviewPage() {
   return (
     <div>
       {/* HERO SECTION */}
-      <section className="relative pt-32 pb-20 px-4 sm:px-6 overflow-hidden bg-ground">
+      <section className="relative pt-32 pb-16 px-4 sm:px-6 overflow-hidden bg-ground">
         <OrbitalVortexCanvas pulseCount={pulseCount} />
 
         <div className="relative z-10 max-w-6xl mx-auto">
@@ -356,7 +356,7 @@ export default function OverviewPage() {
       </section>
 
       {/* PROBLEM VS SOLUTION SECTION */}
-      <section id="problem" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+      <section id="problem" className="py-16 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-12">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">The problem</div>
@@ -475,7 +475,7 @@ export default function OverviewPage() {
       </section>
 
       {/* WORD BY WORD SCROLL TAGLINE REVEAL */}
-      <section className="relative py-24 px-4 sm:px-6 overflow-hidden">
+      <section className="relative py-16 px-4 sm:px-6 overflow-hidden">
         <div className="absolute inset-0 pointer-events-none flex items-center justify-center opacity-10" aria-hidden="true">
           <svg width="960" height="320" viewBox="0 0 960 320" fill="none" className="max-w-full h-auto">
             <ellipse cx="480" cy="160" rx="440" ry="120" stroke="#051336" strokeWidth="1.25" />
@@ -497,7 +497,7 @@ export default function OverviewPage() {
       </section>
 
       {/* HOW IT WORKS OVERVIEW BAND */}
-      <section id="how-it-works" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+      <section id="how-it-works" className="py-16 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-10">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">How CloudWard works</div>
@@ -529,7 +529,7 @@ export default function OverviewPage() {
       </section>
 
       {/* EXPLORE PLATFORM DIRECTORY */}
-      <section id="explore" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+      <section id="explore" className="py-16 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div className="max-w-6xl mx-auto space-y-8">
           <div className="max-w-[680px] space-y-3">
             <div className="caption-3 text-cobalt uppercase tracking-wider">Explore the platform</div>
@@ -565,7 +565,7 @@ export default function OverviewPage() {
       </section>
 
       {/* MONTHLY COST & DEPLOYMENT CHECKLIST */}
-      <section id="cost-estimate" className="py-20 px-4 sm:px-6 reveal-section scroll-mt-24">
+      <section id="cost-estimate" className="py-16 px-4 sm:px-6 reveal-section scroll-mt-24">
         <div
           {...cardMotionProps}
           className="cloud-hover-card max-w-5xl mx-auto bg-card border border-lineStrong rounded-3xl p-4 sm:p-6"

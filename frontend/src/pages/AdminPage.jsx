@@ -302,27 +302,31 @@ export default function AdminPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
-        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 font-mono">
+        <div {...cardMotionProps} className="cloud-hover-card min-w-0 bg-card border border-line rounded-2xl p-4 sm:p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Tracked Projects</div>
-          <div className="heading-4 text-navyDeep">{apiConnected ? projects.length : '--'}</div>
+          <div className="text-xl leading-7 sm:text-[1.875rem] sm:leading-9 font-semibold tracking-tight tabular-nums text-navyDeep">
+            {apiConnected ? projects.length : '--'}
+          </div>
           <div className="caption-5 text-inkSecondary">Configured via user:Project</div>
         </div>
-        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card min-w-0 bg-card border border-line rounded-2xl p-4 sm:p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Active Breaches</div>
-          <div className="heading-4 text-critText">{apiConnected ? breachCount : '--'}</div>
+          <div className="text-xl leading-7 sm:text-[1.875rem] sm:leading-9 font-semibold tracking-tight tabular-nums text-critText">
+            {apiConnected ? breachCount : '--'}
+          </div>
           <div className="caption-5 text-critText">CRIT, FORECAST_CRIT, or WARN</div>
         </div>
-        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card min-w-0 bg-card border border-line rounded-2xl p-4 sm:p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Monthly Budget Cap</div>
-          <div className="heading-4 text-navyBright">
+          <div className="text-xl leading-7 sm:text-[1.875rem] sm:leading-9 font-semibold tracking-tight tabular-nums text-navyBright">
             {apiConnected ? formatBudget(totalBudgetCap) : '--'}
           </div>
           <div className="caption-5 text-inkSecondary">Across live backend rules</div>
         </div>
-        <div {...cardMotionProps} className="cloud-hover-card bg-card border border-line rounded-2xl p-5 space-y-1">
+        <div {...cardMotionProps} className="cloud-hover-card min-w-0 bg-card border border-line rounded-2xl p-4 sm:p-5 space-y-1">
           <div className="caption-4 text-inkMuted">Unassigned Spend</div>
-          <div className="heading-4 text-warnText">
+          <div className="text-xl leading-7 sm:text-[1.875rem] sm:leading-9 font-semibold tracking-tight tabular-nums text-warnText">
             {apiConnected ? formatCurrency(unassignedSpend) : '--'}
           </div>
           <div className="caption-5 text-inkSecondary">Untagged / unbudgeted</div>
@@ -373,7 +377,66 @@ export default function AdminPage() {
             />
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Compact mobile cards prevent hidden Tier / Driver / Edit columns on narrow screens */}
+          <div className="md:hidden space-y-3 font-mono">
+            {loading ? (
+              <div className="py-6 text-center caption-2 text-inkMuted">
+                Loading live project spend and budgets...
+              </div>
+            ) : !apiConnected ? (
+              <div className="py-6 text-center caption-2 text-critText">
+                Live project data unavailable while backend API is disconnected.
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="py-6 text-center caption-2 text-inkMuted">
+                No project rules match the current filter.
+              </div>
+            ) : (
+              filtered.map((p) => {
+                const rowEditing = p.tag === editTag;
+                return (
+                  <article
+                    key={p.tag}
+                    className={`rounded-xl border border-line p-3.5 space-y-2.5 ${rowEditing ? 'bg-inset/70 border-lineStrong' : 'bg-inset/40'}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-navyDeep font-semibold truncate">{p.tag}</div>
+                        <div className="caption-5 text-inkMuted font-sans truncate">{p.owner}</div>
+                      </div>
+                      <span className={`shrink-0 px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(p.effectiveTier)}`}>
+                        {p.displayTier}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 caption-5">
+                      <div>
+                        <span className="text-inkMuted block">Budget</span>
+                        <span className="text-navyDeep font-semibold tabular-nums">{formatBudget(p.budget)}</span>
+                      </div>
+                      <div>
+                        <span className="text-inkMuted block">Spend / Forecast</span>
+                        <span className="text-inkSecondary tabular-nums">
+                          {formatCurrency(p.spend)} / {formatCurrency(p.forecast)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-line/70 caption-5">
+                      <span className="text-navyBright truncate">Driver: {p.driver}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(p)}
+                        className="btn-secondary button-xsm px-2.5 py-1 shrink-0"
+                      >
+                        {rowEditing ? 'Editing' : 'Edit'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-line caption-4 text-inkMuted font-mono">

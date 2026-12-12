@@ -181,8 +181,13 @@ export default function FinOpsPage() {
                   )}
 
                   {(alloc.service_attribution || []).length > 0 && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse font-mono caption-4">
+                    <div>
+                      <div className="md:hidden caption-5 font-mono text-inkMuted mb-1.5 flex items-center justify-between">
+                        <span>Swipe table horizontally for all columns</span>
+                        <span aria-hidden="true" className="shrink-0">&larr; &rarr;</span>
+                      </div>
+                      <div className="overflow-x-auto pb-1">
+                        <table className="w-full min-w-[440px] text-left border-collapse font-mono caption-4">
                         <thead>
                           <tr className="border-b border-line text-inkMuted">
                             <th className="py-2 pr-3">Service</th>
@@ -204,6 +209,7 @@ export default function FinOpsPage() {
                           ))}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -270,8 +276,13 @@ export default function FinOpsPage() {
                     {(hist.projects || []).length === 0 ? (
                       <p className="caption-2 text-inkMuted">No project historical rows.</p>
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse font-mono caption-4">
+                      <div>
+                        <div className="md:hidden caption-5 font-mono text-inkMuted mb-1.5 flex items-center justify-between">
+                          <span>Swipe horizontally to compare MTD columns</span>
+                          <span aria-hidden="true" className="shrink-0">&larr; &rarr;</span>
+                        </div>
+                        <div className="overflow-x-auto pb-1">
+                          <table className="w-full min-w-[420px] text-left border-collapse font-mono caption-4">
                           <thead>
                             <tr className="border-b border-line text-inkMuted">
                               <th className="py-2 pr-2">Project</th>
@@ -293,6 +304,7 @@ export default function FinOpsPage() {
                             ))}
                           </tbody>
                         </table>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -302,8 +314,13 @@ export default function FinOpsPage() {
                     {(hist.services || []).length === 0 ? (
                       <p className="caption-2 text-inkMuted">No service historical rows.</p>
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse font-mono caption-4">
+                      <div>
+                        <div className="md:hidden caption-5 font-mono text-inkMuted mb-1.5 flex items-center justify-between">
+                          <span>Swipe horizontally to compare MTD columns</span>
+                          <span aria-hidden="true" className="shrink-0">&larr; &rarr;</span>
+                        </div>
+                        <div className="overflow-x-auto pb-1">
+                          <table className="w-full min-w-[420px] text-left border-collapse font-mono caption-4">
                           <thead>
                             <tr className="border-b border-line text-inkMuted">
                               <th className="py-2 pr-2">Service</th>
@@ -325,6 +342,7 @@ export default function FinOpsPage() {
                             ))}
                           </tbody>
                         </table>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -347,8 +365,44 @@ export default function FinOpsPage() {
             {projects.length === 0 ? (
               <EmptyStateCard title="No project forecasts" message="No active project forecast records available." />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse font-mono caption-4">
+              <>
+                <div className="md:hidden space-y-3 font-mono">
+                  {projects.map((p) => {
+                    const fd = p.forecast_details || {};
+                    return (
+                      <article key={p.project_id} className="rounded-xl bg-inset/50 border border-line p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-navyDeep">{p.project_id}</span>
+                          <span className={`px-2 py-0.5 rounded border caption-5 ${tierBadgeClass(fd.data_quality)}`}>
+                            {fd.data_quality || 'UNKNOWN'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 caption-5">
+                          <div>
+                            <span className="text-inkMuted block">Actual</span>
+                            <span className="text-inkPrimary tabular-nums">{formatCurrency(fd.actual_spend ?? p.spend)}</span>
+                          </div>
+                          <div>
+                            <span className="text-inkMuted block">Projected</span>
+                            <span className="text-navyDeep font-semibold tabular-nums">{formatCurrency(fd.projected_spend ?? p.forecast_spend)}</span>
+                          </div>
+                          <div>
+                            <span className="text-inkMuted block">Projected %</span>
+                            <span className="text-inkPrimary tabular-nums">{formatPct(fd.projected_budget_pct ?? p.forecast_pct)}</span>
+                          </div>
+                        </div>
+                        <div className="caption-5 text-inkSecondary">
+                          {fd.methodology || p.forecast_method || 'N/A'} · {fd.days_elapsed ?? 'N/A'}d elapsed / {fd.days_remaining ?? 'N/A'}d left
+                        </div>
+                        {fd.data_quality_reason && (
+                          <div className="caption-5 font-sans text-inkMuted">{fd.data_quality_reason}</div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse font-mono caption-4">
                   <thead>
                     <tr className="border-b border-line text-inkMuted">
                       <th className="py-2.5 pr-3">Project</th>
@@ -386,8 +440,9 @@ export default function FinOpsPage() {
                       );
                     })}
                   </tbody>
-                </table>
-              </div>
+                  </table>
+                </div>
+              </>
             )}
           </section>
 

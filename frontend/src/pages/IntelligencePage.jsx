@@ -248,8 +248,13 @@ export default function IntelligencePage() {
                   {historyFindings.length === 0 ? (
                     <p className="caption-2 text-inkMuted">No historical anomalies persisted yet.</p>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse font-mono caption-4">
+                    <div>
+                      <div className="md:hidden caption-5 font-mono text-inkMuted mb-1.5 flex items-center justify-between">
+                        <span>Swipe horizontally for Delta &amp; Notified columns</span>
+                        <span aria-hidden="true" className="shrink-0">&larr; &rarr;</span>
+                      </div>
+                      <div className="overflow-x-auto pb-1">
+                        <table className="w-full min-w-[560px] text-left border-collapse font-mono caption-4">
                         <thead>
                           <tr className="border-b border-line text-inkMuted">
                             <th className="py-2 pr-3">Date</th>
@@ -275,6 +280,7 @@ export default function IntelligencePage() {
                           ))}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -315,7 +321,30 @@ export default function IntelligencePage() {
               />
             ) : !forecastError && forecastComp ? (
               <>
-                <div className="overflow-x-auto">
+                <div className="md:hidden space-y-3 font-mono">
+                  {Object.entries(forecastComp.models).map(([name, m]) => {
+                    const isDeployed = name === forecastComp.deployed_model;
+                    return (
+                      <article key={name} className="rounded-xl bg-inset/50 border border-line p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-navyDeep font-semibold">{name}</span>
+                          {isDeployed && (
+                            <span className="px-1.5 py-0.5 rounded bg-calmBg border border-calmBorder caption-5 text-calmText">
+                              deployed
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 caption-5">
+                          <div><span className="text-inkMuted block">Backtest Pts</span><span>{m.points ?? 0}</span></div>
+                          <div><span className="text-inkMuted block">Current Pred</span><span className="text-navyBright tabular-nums">{formatCurrency(m.current_period_forecast)}</span></div>
+                          <div><span className="text-inkMuted block">MAE</span><span className="tabular-nums">{formatCurrency(m.mae)}</span></div>
+                          <div><span className="text-inkMuted block">RMSE · MAPE</span><span className="tabular-nums">{formatCurrency(m.rmse)} · {formatPct(m.mape_pct)}</span></div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse font-mono caption-4">
                     <thead>
                       <tr className="border-b border-line text-inkMuted">
@@ -355,8 +384,12 @@ export default function IntelligencePage() {
                 {(forecastComp.checkpoints || []).length > 0 && (
                   <div className="pt-2 border-t border-line space-y-2">
                     <h3 className="title-4 text-inkPrimary">Common evaluation checkpoints ({forecastComp.checkpoints.length})</h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse font-mono caption-5">
+                    <div className="md:hidden caption-5 font-mono text-inkMuted flex items-center justify-between">
+                      <span>Swipe horizontally for Actual &amp; Error columns</span>
+                      <span aria-hidden="true" className="shrink-0">&larr; &rarr;</span>
+                    </div>
+                    <div className="overflow-x-auto pb-1">
+                      <table className="w-full min-w-[460px] text-left border-collapse font-mono caption-5">
                         <thead>
                           <tr className="border-b border-line text-inkMuted">
                             <th className="py-1.5 pr-3">Model</th>

@@ -75,6 +75,14 @@ test('Admin mappers preserve null/zero forecasts, FORECAST_CRIT, and fractional 
   assert.equal(filterAdminProjects([fcCritRow, critRow], 'FORECAST_CRIT', '').length, 1);
   assert.equal(filterAdminProjects([fcCritRow, critRow], 'CRIT', '').length, 1);
   assert.equal(countActiveBreaches([earlyRow, fcCritRow, critRow]), 2);
+
+  // Live updated rule in /api/budgets takes precedence over stale latest_status snapshot budget
+  const updatedRuleRow = mapAdminProjectRow(
+    { project_id: 'club-web', spend: 68, monthly_budget: 200, effective_tier: 'OK' },
+    { project_id: 'club-web', monthly_budget: 212.75, owner_email: 'new.owner@example.edu' }
+  );
+  assert.equal(updatedRuleRow.budget, 212.75);
+  assert.equal(updatedRuleRow.owner, 'new.owner@example.edu');
 });
 
 // AUD-03: Simulator backend parity (MIN_FORECAST_DAYS=7, unrounded thresholds, compute_breach_id)
