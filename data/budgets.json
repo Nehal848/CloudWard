@@ -79,5 +79,14 @@
         ]
       }
     }
-  ]
+  ],
+  "recommendation_statuses": {
+    "21756571abd0b914": {
+      "recommendation_id": "21756571abd0b914",
+      "status": "ACKNOWLEDGED",
+      "updated_by": "finops-admin",
+      "updated_at": "2026-12-12T06:13:31.487857+00:00",
+      "note": ""
+    }
+  }
 }
